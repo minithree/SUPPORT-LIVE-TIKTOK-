@@ -442,11 +442,17 @@ async function connectTikTok(rawUsername) {
   state.lastError = '';
   broadcastStatus();
 
-  const conn = new TikTokLiveConnection(cleanUser, {
+  const connOptions = {
     processInitialData: false,
-    enableExtendedGiftInfo: true,
+    enableExtendedGiftInfo: false,
     fetchRoomInfoOnConnect: true,
-  });
+  };
+  const signApiKey = String(process.env.TIKTOK_SIGN_API_KEY || '').trim();
+  if (signApiKey) {
+    connOptions.signApiKey = signApiKey;
+  }
+
+  const conn = new TikTokLiveConnection(cleanUser, connOptions);
   tiktokConnection = conn;
 
   conn.on(ControlEvent.CONNECTED, (connState) => {
@@ -602,8 +608,15 @@ async function connectTikTok(rawUsername) {
     if (tiktokConnection === conn) {
       tiktokConnection = null;
     }
+    const rawMsg = String(err?.message || err?.info || '');
+    let friendlyMsg = rawMsg || `Không thể kết nối phòng LIVE @${cleanUser}.`;
+    if (rawMsg.includes("isn't online")) {
+      friendlyMsg = `Kênh @${cleanUser} hiện chưa phát LIVE (hoặc đã kết thúc phiên).`;
+    } else if (rawMsg.includes('Too many connections') || rawMsg.includes('429')) {
+      friendlyMsg = 'Kết nối miễn phí tạm thời bị giới hạn lượt, hãy thử lại sau ít phút hoặc thêm TIKTOK_SIGN_API_KEY.';
+    }
     state.tiktokStatus = 'error';
-    state.lastError = err?.message || `Không thể kết nối phòng LIVE @${cleanUser}.`;
+    state.lastError = friendlyMsg;
     addLog({
       type: 'system',
       label: 'Lỗi kết nối',
@@ -611,7 +624,7 @@ async function connectTikTok(rawUsername) {
       status: 'error',
     });
     broadcastStatus();
-    throw err;
+    throw new Error(friendlyMsg);
   }
 }
 
