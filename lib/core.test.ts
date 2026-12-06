@@ -10,7 +10,7 @@ import {
   formatWelcomeMessage,
   translateGiftName,
 } from './priorityQueue.js';
-import { AdminAuthManager, verifyWebhookSecret } from './auth.js';
+import { maskSecret, verifyWebhookRequest } from './auth.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -97,28 +97,19 @@ test('Gift translator, VND formatter, cooldowns, and welcome batcher work accura
   });
   batcher.add('Lan');
   batcher.add('Minh');
-  batcher.add('Huy'); // triggers auto-flush at maxBatch=3
+  batcher.add('Huy');
   assert.equal(batches.length, 1);
   assert.equal(batches[0], formatWelcomeMessage(['Lan', 'Minh', 'Huy']));
   batcher.clear();
 });
 
-test('AdminAuthManager supports first-run claim, env override, Bearer token, and webhook secret', () => {
-  const freshAuth = new AdminAuthManager({ envPassword: '' });
-  assert.equal(freshAuth.needsFirstRunSetup(), true);
-  const claim = freshAuth.claimInitialPassword('secret123');
-  assert.equal(claim.ok, true);
-  assert.equal(freshAuth.needsFirstRunSetup(), false);
-  assert.equal(freshAuth.authorizeHeaders({ 'x-admin-password': 'secret123' }), true);
-  assert.equal(freshAuth.authorizeHeaders({ authorization: `Bearer ${claim.token}` }), true);
-  assert.equal(freshAuth.authorizeHeaders({ 'x-admin-password': 'wrong' }), false);
+test('Webhook verification accepts when WEBHOOK_SECRET is empty and enforces match when set', () => {
+  assert.equal(verifyWebhookRequest('', ''), true);
+  assert.equal(verifyWebhookRequest('anything', ''), true);
+  assert.equal(verifyWebhookRequest('wh-123', 'wh-123'), true);
+  assert.equal(verifyWebhookRequest('wh-bad', 'wh-123'), false);
+  assert.equal(verifyWebhookRequest('', 'wh-123'), false);
 
-  const envAuth = new AdminAuthManager({ envPassword: 'railway-admin-password' });
-  assert.equal(envAuth.needsFirstRunSetup(), false);
-  assert.equal(envAuth.verifyPassword('railway-admin-password'), true);
-  assert.equal(envAuth.verifyPassword('other'), false);
-
-  assert.equal(verifyWebhookSecret('wh-123', 'wh-123'), true);
-  assert.equal(verifyWebhookSecret('wh-bad', 'wh-123'), false);
-  assert.equal(verifyWebhookSecret('', ''), false);
+  assert.equal(maskSecret('sk-or-v1-abcdef1234567890'), 'sk-or-...7890');
+  assert.equal(maskSecret(''), '');
 });

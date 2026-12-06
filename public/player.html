@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Link Đọc · TikTok LIVE Voice Studio</title>
+  <meta name="description" content="Trình phát âm thanh trực tiếp sự kiện TikTok LIVE và Webhook Donate qua SSE." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #090d16;
+      --bg-surface: #111827;
+      --bg-elevated: #161f31;
+      --bg-input: #0d1320;
+      --border-hairline: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-emerald: #10b981;
+      --accent-sky: #38bdf8;
+      --accent-amber: #f59e0b;
+      --accent-crimson: #ef4444;
+      --accent-violet: #a78bfa;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    a { color: inherit; text-decoration: none; }
+    button, input { font-family: inherit; font-size: inherit; color: inherit; }
+
+    button:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent-sky);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background-color: rgba(9, 13, 22, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .topbar-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    .brand-mark {
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topnav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .topnav a {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding: 4px 0;
+      border-bottom: 1px solid transparent;
+      transition: color 150ms ease, border-color 150ms ease;
+    }
+
+    .topnav a:hover, .topnav a[aria-current="page"] {
+      color: var(--text-primary);
+      border-bottom-color: var(--border-strong);
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 8px 16px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .btn:hover { background-color: #1e293b; border-color: #64748b; }
+
+    .btn-primary {
+      background-color: var(--accent-emerald);
+      border-color: var(--accent-emerald);
+      color: #042f2e;
+    }
+    .btn-primary:hover { background-color: #34d399; border-color: #34d399; }
+
+    .btn-sky {
+      background-color: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+    }
+
+    .btn-warn {
+      background-color: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+    }
+
+    .btn-sm { min-height: 36px; padding: 6px 14px; font-size: 0.84rem; }
+
+    /* Summary Strip */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      background-color: var(--bg-surface);
+      overflow: hidden;
+    }
+
+    .summary-cell {
+      padding: 16px 20px;
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .summary-cell:last-child { border-right: none; }
+    .summary-label { font-size: 0.78rem; font-weight: 500; color: var(--text-secondary); }
+    .summary-value { font-size: 1.08rem; font-weight: 600; color: var(--text-primary); }
+    .summary-sub { font-size: 0.78rem; color: var(--text-muted); }
+
+    /* Focal Now-Speaking Stage */
+    .stage-panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      scroll-margin-top: 84px;
+    }
+
+    .stage-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .stage-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+    }
+
+    .stage-quote {
+      min-height: 76px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      padding: 18px 20px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .stage-speaker {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--accent-sky);
+    }
+
+    .stage-text {
+      font-size: 1.32rem;
+      font-weight: 600;
+      line-height: 1.45;
+      color: var(--text-primary);
+      text-wrap: balance;
+      word-break: break-word;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .controls-left, .controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .volume-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      padding: 6px 12px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      min-height: 36px;
+    }
+
+    input[type="range"] {
+      width: 120px;
+      accent-color: var(--accent-emerald);
+      cursor: pointer;
+    }
+
+    /* Short Log Panel */
+    .panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      scroll-margin-top: 84px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .panel-title { margin: 0; font-size: 1rem; font-weight: 600; }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-input);
+      max-height: 340px;
+      overflow-y: auto;
+    }
+
+    .log-row {
+      display: grid;
+      grid-template-columns: 74px 96px minmax(0, 1fr);
+      gap: 12px;
+      align-items: baseline;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 0.86rem;
+    }
+
+    .log-row:last-child { border-bottom: none; }
+    .log-time { font-size: 0.78rem; color: var(--text-muted); }
+    .log-kind { font-size: 0.8rem; font-weight: 600; }
+    .kind-donate { color: var(--accent-amber); }
+    .kind-gift { color: var(--accent-sky); }
+    .kind-chat { color: #cbd5e1; }
+    .kind-follow { color: var(--accent-emerald); }
+    .kind-member { color: var(--accent-violet); }
+    .kind-system { color: var(--text-secondary); }
+    .kind-filtered { color: var(--accent-crimson); }
+
+    .log-text { color: var(--text-primary); word-break: break-word; }
+    .log-user { color: var(--text-secondary); font-weight: 500; }
+
+    .empty-state {
+      padding: 32px 20px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: 0.9rem;
+    }
+
+    .status-ok { color: var(--accent-emerald); }
+    .status-warn { color: var(--accent-amber); }
+    .status-err { color: var(--accent-crimson); }
+    .status-muted { color: var(--text-secondary); }
+
+    @media (max-width: 900px) {
+      .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .summary-cell:nth-child(2) { border-right: none; }
+      .summary-cell:nth-child(1), .summary-cell:nth-child(2) { border-bottom: 1px solid var(--border-hairline); }
+    }
+
+    @media (max-width: 680px) {
+      .topbar-inner { padding: 12px 16px; gap: 12px; }
+      .topnav { display: none; }
+      .container { padding: 16px; gap: 16px; }
+      .summary-strip { grid-template-columns: 1fr; }
+      .summary-cell { border-right: none; border-bottom: 1px solid var(--border-hairline); }
+      .summary-cell:last-child { border-bottom: none; }
+      .stage-text { font-size: 1.12rem; }
+      .log-row { grid-template-columns: 64px 80px minmax(0, 1fr); gap: 8px; padding: 10px 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand-mark">TikTok Voice Studio</a>
+      <nav class="topnav" aria-label="Điều hướng">
+        <a href="/" aria-current="page">Link Đọc</a>
+        <a href="/setup">Link Setup</a>
+        <a href="#history">Nhật ký ngắn</a>
+      </nav>
+      <div>
+        <button id="btn-audio-toggle" type="button" class="btn btn-primary" aria-pressed="false">
+          Bật âm thanh
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="summary-strip" aria-label="Trạng thái phát sóng">
+      <div class="summary-cell">
+        <span class="summary-label">Kênh TikTok LIVE</span>
+        <span id="stat-tiktok" class="summary-value status-muted">Chưa kết nối</span>
+        <span id="stat-room" class="summary-sub">Cấu hình tại /setup</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label">Trình phát trình duyệt</span>
+        <span id="stat-audio" class="summary-value status-warn">Chờ kích hoạt</span>
+        <span id="stat-tts-mode" class="summary-sub">Bấm nút Bật âm thanh để phát loa</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label">Hàng đợi âm thanh</span>
+        <span id="stat-queue" class="summary-value tabular">0 chờ phát</span>
+        <span id="stat-spoken" class="summary-sub tabular">Đã đọc 0 lượt</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label">Luồng dữ liệu SSE</span>
+        <span id="stat-sse" class="summary-value status-muted">Đang kết nối...</span>
+        <span id="stat-voice" class="summary-sub">Giọng: nadine</span>
+      </div>
+    </section>
+
+    <section class="stage-panel" aria-labelledby="stage-heading">
+      <div class="stage-top">
+        <h1 id="stage-heading" class="panel-title" style="font-size: 1.08rem;">Trình phát giọng đọc trực tiếp</h1>
+        <div class="stage-meta">
+          <span id="local-queue-count" class="tabular">Đang chờ phát trên tab này: 0</span>
+          <span aria-hidden="true">·</span>
+          <a href="/setup" style="color: var(--accent-sky); font-weight: 500;">Mở Link Setup</a>
+        </div>
+      </div>
+
+      <div class="stage-quote" aria-live="polite">
+        <span id="now-speaker" class="stage-speaker">Chờ sự kiện mới</span>
+        <span id="now-text" class="stage-text">Hãy bấm "Bật âm thanh" để bắt đầu phát giọng đọc qua loa trình duyệt.</span>
+      </div>
+
+      <div class="controls-row">
+        <div class="controls-left">
+          <button id="btn-mute-toggle" type="button" class="btn btn-sm" aria-pressed="false">
+            Tắt tiếng
+          </button>
+          <label class="volume-wrap" for="input-volume">
+            <span>Âm lượng</span>
+            <input id="input-volume" type="range" min="0" max="100" value="90" />
+            <span id="volume-pct" class="tabular" style="min-width: 36px; text-align: right;">90%</span>
+          </label>
+        </div>
+        <div class="controls-right">
+          <button id="btn-skip" type="button" class="btn btn-sm">Bỏ qua câu này</button>
+          <button id="btn-clear-local" type="button" class="btn btn-sm">Xóa hàng chờ tab này</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="history" class="panel" aria-labelledby="history-heading">
+      <div class="panel-header">
+        <h2 id="history-heading" class="panel-title">Nhật ký vừa đọc (rút gọn)</h2>
+        <span class="tabular" style="font-size: 0.8rem; color: var(--text-secondary);">Hiển thị 30 dòng gần nhất</span>
+      </div>
+      <div id="log-list" class="log-list" aria-live="polite">
+        <div class="empty-state">Chưa có sự kiện nào. Khi kênh TikTok LIVE có tương tác hoặc test từ Link Setup, câu đọc sẽ hiện tại đây.</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const playerState = {
+        audioEnabled: false,
+        muted: false,
+        volume: 0.9,
+        audioCtx: null,
+        gainNode: null,
+        currentSource: null,
+        isPlaying: false,
+        hasSpokenOnce: false,
+        queue: [],
+        logs: [],
+        snapshot: null,
+      };
+
+      const el = {
+        btnAudioToggle: document.getElementById('btn-audio-toggle'),
+        btnMuteToggle: document.getElementById('btn-mute-toggle'),
+        inputVolume: document.getElementById('input-volume'),
+        volumePct: document.getElementById('volume-pct'),
+        btnSkip: document.getElementById('btn-skip'),
+        btnClearLocal: document.getElementById('btn-clear-local'),
+        statTiktok: document.getElementById('stat-tiktok'),
+        statRoom: document.getElementById('stat-room'),
+        statAudio: document.getElementById('stat-audio'),
+        statTtsMode: document.getElementById('stat-tts-mode'),
+        statQueue: document.getElementById('stat-queue'),
+        statSpoken: document.getElementById('stat-spoken'),
+        statSse: document.getElementById('stat-sse'),
+        statVoice: document.getElementById('stat-voice'),
+        localQueueCount: document.getElementById('local-queue-count'),
+        nowSpeaker: document.getElementById('now-speaker'),
+        nowText: document.getElementById('now-text'),
+        logList: document.getElementById('log-list'),
+      };
+
+      function getEffectiveGain() {
+        return playerState.muted ? 0 : playerState.volume;
+      }
+
+      function syncGain() {
+        if (playerState.gainNode && playerState.audioCtx) {
+          playerState.gainNode.gain.setValueAtTime(
+            getEffectiveGain(),
+            playerState.audioCtx.currentTime
+          );
+        }
+      }
+
+      function unlockAudio() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!playerState.audioCtx && AudioCtx) {
+          playerState.audioCtx = new AudioCtx();
+          playerState.gainNode = playerState.audioCtx.createGain();
+          playerState.gainNode.gain.value = getEffectiveGain();
+          playerState.gainNode.connect(playerState.audioCtx.destination);
+        }
+        if (playerState.audioCtx && playerState.audioCtx.state === 'suspended') {
+          playerState.audioCtx.resume().catch(() => {});
+        }
+
+        if (playerState.audioCtx && playerState.gainNode && !playerState.muted) {
+          try {
+            const now = playerState.audioCtx.currentTime;
+            const osc = playerState.audioCtx.createOscillator();
+            const env = playerState.audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(587.33, now);
+            osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+            env.gain.setValueAtTime(0.08, now);
+            env.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+            osc.connect(env);
+            env.connect(playerState.gainNode);
+            osc.start(now);
+            osc.stop(now + 0.23);
+          } catch {}
+        }
+
+        playerState.audioEnabled = true;
+        el.btnAudioToggle.textContent = 'Âm thanh đang bật';
+        el.btnAudioToggle.setAttribute('aria-pressed', 'true');
+        el.btnAudioToggle.classList.remove('btn-primary');
+        el.btnAudioToggle.classList.add('btn-sky');
+        if (!playerState.hasSpokenOnce && !playerState.isPlaying && playerState.queue.length === 0) {
+          el.nowSpeaker.textContent = 'Âm thanh đã bật';
+          el.nowText.textContent = 'Hệ thống sẵn sàng phát giọng đọc tự động khi có sự kiện mới.';
+        }
+        renderStatus();
+        void pumpQueue();
+      }
+
+      function disableAudio() {
+        playerState.audioEnabled = false;
+        skipCurrent();
+        el.btnAudioToggle.textContent = 'Bật âm thanh';
+        el.btnAudioToggle.setAttribute('aria-pressed', 'false');
+        el.btnAudioToggle.classList.add('btn-primary');
+        el.btnAudioToggle.classList.remove('btn-sky');
+        if (!playerState.hasSpokenOnce) {
+          el.nowSpeaker.textContent = 'Chờ sự kiện mới';
+          el.nowText.textContent = 'Hãy bấm "Bật âm thanh" để bắt đầu phát giọng đọc qua loa trình duyệt.';
+        }
+        renderStatus();
+      }
+
+      function toggleMute() {
+        playerState.muted = !playerState.muted;
+        syncGain();
+        el.btnMuteToggle.textContent = playerState.muted ? 'Mở tiếng' : 'Tắt tiếng';
+        el.btnMuteToggle.setAttribute('aria-pressed', String(playerState.muted));
+        el.btnMuteToggle.classList.toggle('btn-warn', playerState.muted);
+        if (playerState.muted && 'speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+        renderStatus();
+      }
+
+      function skipCurrent() {
+        if (playerState.currentSource && typeof playerState.currentSource.stop === 'function') {
+          try { playerState.currentSource.stop(); } catch {}
+          playerState.currentSource = null;
+        }
+        if ('speechSynthesis' in window) {
+          try { window.speechSynthesis.cancel(); } catch {}
+        }
+      }
+
+      function base64ToArrayBuffer(b64) {
+        const bin = window.atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes.buffer;
+      }
+
+      function playWav(wavBase64) {
+        return new Promise((resolve) => {
+          const buf = base64ToArrayBuffer(wavBase64);
+          if (playerState.audioCtx && playerState.gainNode) {
+            playerState.audioCtx.decodeAudioData(
+              buf.slice(0),
+              (decoded) => {
+                const src = playerState.audioCtx.createBufferSource();
+                src.buffer = decoded;
+                src.connect(playerState.gainNode);
+                playerState.currentSource = src;
+                src.onended = () => {
+                  if (playerState.currentSource === src) playerState.currentSource = null;
+                  resolve();
+                };
+                src.start(0);
+              },
+              () => {
+                const blob = new Blob([buf], { type: 'audio/wav' });
+                const url = URL.createObjectURL(blob);
+                const audio = new Audio(url);
+                audio.volume = getEffectiveGain();
+                playerState.currentSource = {
+                  stop: () => { audio.pause(); audio.currentTime = 0; },
+                };
+                audio.onended = () => { URL.revokeObjectURL(url); playerState.currentSource = null; resolve(); };
+                audio.onerror = () => { URL.revokeObjectURL(url); playerState.currentSource = null; resolve(); };
+                audio.play().catch(() => resolve());
+              }
+            );
+          } else {
+            resolve();
+          }
+        });
+      }
+
+      function playFallbackSpeech(text) {
+        return new Promise((resolve) => {
+          if (playerState.muted) {
+            setTimeout(resolve, 400);
+            return;
+          }
+          if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined') {
+            try {
+              const utter = new SpeechSynthesisUtterance(text);
+              utter.lang = 'vi-VN';
+              utter.volume = getEffectiveGain();
+              let done = false;
+              const finish = () => { if (!done) { done = true; resolve(); } };
+              utter.onend = finish;
+              utter.onerror = finish;
+              playerState.currentSource = {
+                stop: () => { window.speechSynthesis.cancel(); finish(); },
+              };
+              window.speechSynthesis.speak(utter);
+              setTimeout(finish, 9000);
+              return;
+            } catch {}
+          }
+          setTimeout(resolve, 600);
+        });
+      }
+
+      async function pumpQueue() {
+        if (!playerState.audioEnabled || playerState.isPlaying) return;
+        playerState.isPlaying = true;
+        try {
+          while (playerState.audioEnabled && playerState.queue.length > 0) {
+            const item = playerState.queue.shift();
+            playerState.hasSpokenOnce = true;
+            el.localQueueCount.textContent = 'Đang chờ phát trên tab này: ' + playerState.queue.length;
+            el.nowSpeaker.textContent =
+              (item.label || item.type) + (item.user ? ' · ' + item.user : '');
+            el.nowText.textContent = item.text;
+
+            if (item.wavBase64) {
+              await playWav(item.wavBase64);
+            } else {
+              await playFallbackSpeech(item.text);
+            }
+          }
+        } finally {
+          playerState.isPlaying = false;
+          el.localQueueCount.textContent = 'Đang chờ phát trên tab này: ' + playerState.queue.length;
+          if (playerState.queue.length === 0) {
+            el.nowSpeaker.textContent = playerState.audioEnabled ? 'Đang chờ sự kiện tiếp theo' : 'Chờ kích hoạt';
+          }
+        }
+      }
+
+      function renderStatus() {
+        const snap = playerState.snapshot;
+
+        if (!playerState.audioEnabled) {
+          el.statAudio.textContent = 'Chờ kích hoạt';
+          el.statAudio.className = 'summary-value status-warn';
+          el.statTtsMode.textContent = 'Bấm nút Bật âm thanh để phát loa';
+        } else if (playerState.muted) {
+          el.statAudio.textContent = 'Đang tắt tiếng (Mute)';
+          el.statAudio.className = 'summary-value status-warn';
+          el.statTtsMode.textContent = 'Bấm Mở tiếng để nghe lại';
+        } else {
+          el.statAudio.textContent = 'Sẵn sàng phát loa';
+          el.statAudio.className = 'summary-value status-ok';
+          el.statTtsMode.textContent = snap && snap.openRouterConfigured
+            ? 'OpenRouter HeyGen PCM -> WAV'
+            : 'Web Speech fallback (chưa có OpenRouter key)';
+        }
+
+        if (!snap) return;
+
+        const map = {
+          connected: { text: 'Đang phát trực tiếp', cls: 'status-ok' },
+          connecting: { text: 'Đang kết nối...', cls: 'status-warn' },
+          error: { text: 'Lỗi kết nối', cls: 'status-err' },
+          disconnected: { text: 'Chưa kết nối', cls: 'status-muted' },
+        };
+        const st = map[snap.tiktokStatus] || map.disconnected;
+        el.statTiktok.textContent = st.text;
+        el.statTiktok.className = 'summary-value ' + st.cls;
+        el.statRoom.textContent = snap.tiktokUsername
+          ? '@' + snap.tiktokUsername + ' · ' + Number(snap.viewerCount || 0).toLocaleString('vi-VN') + ' người xem'
+          : 'Cấu hình kênh tại /setup';
+
+        el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
+        el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
+        el.statVoice.textContent = 'Giọng: ' + (snap.voiceId || 'nadine');
+      }
+
+      function renderLogs() {
+        const items = playerState.logs.slice(0, 30);
+        if (items.length === 0) {
+          el.logList.innerHTML =
+            '<div class="empty-state">Chưa có sự kiện nào. Khi kênh TikTok LIVE có tương tác hoặc test từ Link Setup, câu đọc sẽ hiện tại đây.</div>';
+          return;
+        }
+        el.logList.innerHTML = '';
+        for (const item of items) {
+          const row = document.createElement('div');
+          row.className = 'log-row';
+
+          const timeEl = document.createElement('span');
+          timeEl.className = 'log-time mono';
+          const d = new Date(item.timestamp);
+          timeEl.textContent = Number.isNaN(d.getTime())
+            ? '--:--:--'
+            : d.toLocaleTimeString('vi-VN', { hour12: false });
+
+          const kindEl = document.createElement('span');
+          kindEl.className = 'log-kind ' + (item.status === 'filtered' ? 'kind-filtered' : 'kind-' + (item.type || 'system'));
+          kindEl.textContent = item.status === 'filtered' ? 'Đã lọc' : (item.label || item.type);
+
+          const textWrap = document.createElement('span');
+          textWrap.className = 'log-text';
+          if (item.user) {
+            const u = document.createElement('span');
+            u.className = 'log-user';
+            u.textContent = item.user + ' · ';
+            textWrap.appendChild(u);
+          }
+          textWrap.appendChild(document.createTextNode(item.text || ''));
+
+          row.appendChild(timeEl);
+          row.appendChild(kindEl);
+          row.appendChild(textWrap);
+          el.logList.appendChild(row);
+        }
+      }
+
+      function connectSse() {
+        const source = new EventSource('/api/events?client=player');
+        source.onopen = () => {
+          el.statSse.textContent = 'SSE trực tuyến';
+          el.statSse.className = 'summary-value status-ok';
+        };
+        source.onerror = () => {
+          el.statSse.textContent = 'Đang kết nối lại...';
+          el.statSse.className = 'summary-value status-warn';
+        };
+
+        source.addEventListener('snapshot', (ev) => {
+          const data = JSON.parse(ev.data);
+          playerState.snapshot = data;
+          if (Array.isArray(data.logs)) {
+            playerState.logs = data.logs;
+            renderLogs();
+          }
+          renderStatus();
+        });
+
+        source.addEventListener('status', (ev) => {
+          playerState.snapshot = JSON.parse(ev.data);
+          renderStatus();
+        });
+
+        source.addEventListener('log', (ev) => {
+          const entry = JSON.parse(ev.data);
+          playerState.logs.unshift(entry);
+          if (playerState.logs.length > 60) playerState.logs.length = 60;
+          renderLogs();
+        });
+
+        source.addEventListener('audio', (ev) => {
+          const payload = JSON.parse(ev.data);
+          playerState.queue.push(payload);
+          el.localQueueCount.textContent = 'Đang chờ phát trên tab này: ' + playerState.queue.length;
+          if (playerState.audioEnabled) {
+            void pumpQueue();
+          } else {
+            el.nowSpeaker.textContent = (payload.label || payload.type) + (payload.user ? ' · ' + payload.user : '');
+            el.nowText.textContent = payload.text;
+          }
+        });
+      }
+
+      el.btnAudioToggle.addEventListener('click', () => {
+        if (playerState.audioEnabled) disableAudio();
+        else unlockAudio();
+      });
+
+      el.btnMuteToggle.addEventListener('click', toggleMute);
+
+      el.inputVolume.addEventListener('input', () => {
+        const pct = Number(el.inputVolume.value);
+        playerState.volume = Math.max(0, Math.min(1, pct / 100));
+        el.volumePct.textContent = pct + '%';
+        syncGain();
+      });
+
+      el.btnSkip.addEventListener('click', skipCurrent);
+
+      el.btnClearLocal.addEventListener('click', () => {
+        playerState.queue = [];
+        skipCurrent();
+        el.localQueueCount.textContent = 'Đang chờ phát trên tab này: 0';
+      });
+
+      connectSse();
+    })();
+  </script>
+</body>
+</html>

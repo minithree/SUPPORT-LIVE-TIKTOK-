@@ -13,7 +13,7 @@ import {
   formatVnd,
   translateGiftName,
 } from './lib/priorityQueue.js';
-import { AdminAuthManager, verifyWebhookSecret } from './lib/auth.js';
+import { maskSecret, verifyWebhookRequest } from './lib/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,6 +84,8 @@ function saveGiftsDictionary(dict) {
 
 let giftsDict = loadGiftsDictionary();
 
+let runtimeOpenRouterKey = String(process.env.OPENROUTER_API_KEY || '').trim();
+
 const config = {
   enabledEvents: {
     donate: true,
@@ -105,16 +107,13 @@ const config = {
     : [...DEFAULT_BANNED_WORDS],
 };
 
-const authManager = new AdminAuthManager({
-  envPassword: process.env.ADMIN_PASSWORD || '',
-});
-
 const speechQueue = new PrioritySpeechQueue(config.maxChatQueue);
 const followCooldown = new CooldownTracker();
 const welcomeCooldown = new CooldownTracker();
 const pendingGiftCombos = new Map();
 
-const sseClients = new Set();
+// Map<ServerResponse, { clientType: 'player' | 'setup' }>
+const sseClients = new Map();
 const logs = [];
 const MAX_LOGS = 120;
 
@@ -140,8 +139,7 @@ let tiktokConnection = null;
 let isProcessingQueue = false;
 
 function hasValidOpenRouterKey() {
-  const key = String(process.env.OPENROUTER_API_KEY || '').trim();
-  return key.length > 10 && !key.includes('xxxxxxxx');
+  return runtimeOpenRouterKey.length > 10 && !runtimeOpenRouterKey.includes('xxxxxxxx');
 }
 
 function hasValidWebhookSecret() {
@@ -149,9 +147,20 @@ function hasValidWebhookSecret() {
   return secret.length > 0;
 }
 
-function broadcastSse(eventName, data) {
+function countConnectedPlayers() {
+  let players = 0;
+  for (const meta of sseClients.values()) {
+    if (meta.clientType === 'player') players += 1;
+  }
+  return players;
+}
+
+function broadcastSse(eventName, data, targetClientType = 'all') {
   const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of sseClients) {
+  for (const [res, meta] of sseClients.entries()) {
+    if (targetClientType !== 'all' && meta.clientType !== targetClientType) {
+      continue;
+    }
     try {
       res.write(payload);
     } catch {
@@ -175,12 +184,12 @@ function addLog(entry) {
   if (logs.length > MAX_LOGS) {
     logs.length = MAX_LOGS;
   }
-  broadcastSse('log', item);
+  broadcastSse('log', item, 'all');
   return item;
 }
 
 function broadcastStatus() {
-  broadcastSse('status', getPublicSnapshot());
+  broadcastSse('status', getPublicSnapshot(), 'all');
 }
 
 function getPublicSnapshot() {
@@ -196,9 +205,11 @@ function getPublicSnapshot() {
     currentlySpeaking: state.currentlySpeaking,
     enabledEvents: { ...config.enabledEvents },
     openRouterConfigured: hasValidOpenRouterKey(),
+    openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
     webhookConfigured: hasValidWebhookSecret(),
     ttsModel: config.ttsModel,
     voiceId: config.voiceId,
+    playerClients: countConnectedPlayers(),
   };
 }
 
@@ -246,12 +257,11 @@ const welcomeBatcher = new WelcomeBatcher({
 });
 
 async function synthesizeOpenRouterWav(text) {
-  const apiKey = String(process.env.OPENROUTER_API_KEY || '').trim();
   if (!hasValidOpenRouterKey()) {
     return {
       wavBase64: null,
       ttsMode: 'browser-fallback',
-      errorReason: 'Chưa cấu hình OPENROUTER_API_KEY trên máy chủ.',
+      errorReason: 'Chưa cấu hình OPENROUTER_API_KEY.',
     };
   }
 
@@ -260,7 +270,7 @@ async function synthesizeOpenRouterWav(text) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${runtimeOpenRouterKey}`,
       },
       body: JSON.stringify({
         model: config.ttsModel,
@@ -321,17 +331,22 @@ async function processSpeechQueue() {
       const synth = await synthesizeOpenRouterWav(item.text);
       state.stats.spoken += 1;
 
-      broadcastSse('audio', {
-        id: item.id,
-        type: item.type,
-        label: PRIORITY_LABELS[item.type] || item.type,
-        user: item.user,
-        text: item.text,
-        wavBase64: synth.wavBase64,
-        ttsMode: synth.ttsMode,
-        errorReason: synth.errorReason,
-        createdAt: item.createdAt,
-      });
+      // Only Link Đọc (`client=player`) receives `audio` WAV events
+      broadcastSse(
+        'audio',
+        {
+          id: item.id,
+          type: item.type,
+          label: PRIORITY_LABELS[item.type] || item.type,
+          user: item.user,
+          text: item.text,
+          wavBase64: synth.wavBase64,
+          ttsMode: synth.ttsMode,
+          errorReason: synth.errorReason,
+          createdAt: item.createdAt,
+        },
+        'player'
+      );
 
       if (synth.errorReason && hasValidOpenRouterKey()) {
         addLog({
@@ -667,8 +682,34 @@ function sendJson(res, statusCode, data, extraHeaders = {}) {
   res.end(body);
 }
 
+function serveHtmlPage(res, fileName) {
+  const target = path.resolve(PUBLIC_DIR, fileName);
+  if (target !== PUBLIC_DIR && !target.startsWith(PUBLIC_DIR + path.sep)) {
+    sendJson(res, 403, { error: 'Truy cập bị từ chối.' });
+    return;
+  }
+  if (!fs.existsSync(target) || !fs.statSync(target).isFile()) {
+    sendJson(res, 404, { error: 'Không tìm thấy trang.' });
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+  });
+  fs.createReadStream(target).pipe(res);
+}
+
 function serveStaticFile(res, urlPathname) {
-  const cleanRel = urlPathname === '/' ? 'index.html' : urlPathname.replace(/^\/+/, '');
+  if (urlPathname === '/' || urlPathname === '/player' || urlPathname === '/player.html') {
+    serveHtmlPage(res, 'player.html');
+    return;
+  }
+  if (urlPathname === '/setup' || urlPathname === '/setup.html') {
+    serveHtmlPage(res, 'setup.html');
+    return;
+  }
+
+  const cleanRel = urlPathname.replace(/^\/+/, '');
   const resolved = path.resolve(PUBLIC_DIR, cleanRel);
 
   if (resolved !== PUBLIC_DIR && !resolved.startsWith(PUBLIC_DIR + path.sep)) {
@@ -676,16 +717,12 @@ function serveStaticFile(res, urlPathname) {
     return;
   }
 
-  const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
-    ? resolved
-    : path.resolve(PUBLIC_DIR, 'index.html');
-
-  if (!fs.existsSync(target)) {
-    sendJson(res, 404, { error: 'Không tìm thấy giao diện.' });
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    sendJson(res, 404, { error: 'Không tìm thấy tài nguyên.' });
     return;
   }
 
-  const ext = path.extname(target).toLowerCase();
+  const ext = path.extname(resolved).toLowerCase();
   const mimeTypes = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'application/javascript; charset=utf-8',
@@ -700,15 +737,7 @@ function serveStaticFile(res, urlPathname) {
     'Content-Type': mimeTypes[ext] || 'application/octet-stream',
     'Cache-Control': 'no-cache',
   });
-  fs.createReadStream(target).pipe(res);
-}
-
-function requireAdmin(req, res) {
-  if (authManager.authorizeHeaders(req.headers)) {
-    return true;
-  }
-  sendJson(res, 401, { error: 'Chưa xác thực mật khẩu quản trị (x-admin-password).' });
-  return false;
+  fs.createReadStream(resolved).pipe(res);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -723,48 +752,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Auth status & login / first-run setup
-    if (method === 'GET' && pathname === '/api/auth/status') {
-      sendJson(res, 200, {
-        configuredViaEnv: authManager.isConfiguredViaEnv(),
-        needsSetup: authManager.needsFirstRunSetup(),
-        authenticated: authManager.authorizeHeaders(req.headers),
-      });
-      return;
-    }
-
-    if (method === 'POST' && pathname === '/api/auth/setup') {
-      const body = await readJsonBody(req);
-      const result = authManager.claimInitialPassword(body?.password);
-      if (!result.ok) {
-        sendJson(res, 400, { error: result.error });
-        return;
-      }
-      addLog({
-        type: 'system',
-        label: 'Bảo mật',
-        text: 'Đã thiết lập mật khẩu quản trị cho phiên hiện tại.',
-        status: 'info',
-      });
-      sendJson(res, 200, { ok: true, token: result.token });
-      return;
-    }
-
-    if (method === 'POST' && pathname === '/api/auth/login') {
-      const body = await readJsonBody(req);
-      if (authManager.needsFirstRunSetup()) {
-        sendJson(res, 400, { error: 'Chưa thiết lập mật khẩu quản trị.' });
-        return;
-      }
-      if (!authManager.verifyPassword(body?.password)) {
-        sendJson(res, 401, { error: 'Mật khẩu quản trị không đúng.' });
-        return;
-      }
-      sendJson(res, 200, { ok: true, token: authManager.issueToken() });
-      return;
-    }
-
-    // Public read-only state for initial render
+    // Public snapshot
     if (method === 'GET' && pathname === '/api/state') {
       sendJson(res, 200, {
         ...getPublicSnapshot(),
@@ -773,8 +761,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Server-Sent Events (SSE)
+    // Server-Sent Events (SSE): `?client=player` receives audio; `?client=setup` skips audio
     if (method === 'GET' && pathname === '/api/events') {
+      const clientParam = reqUrl.searchParams.get('client');
+      const clientType = clientParam === 'setup' ? 'setup' : 'player';
+
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
@@ -782,10 +773,13 @@ const server = http.createServer(async (req, res) => {
         'X-Accel-Buffering': 'no',
       });
 
-      sseClients.add(res);
+      sseClients.set(res, { clientType });
+      broadcastStatus();
+
       res.write(
         `event: snapshot\ndata: ${JSON.stringify({
           ...getPublicSnapshot(),
+          clientType,
           logs: logs.slice(0, 60),
         })}\n\n`
       );
@@ -802,19 +796,16 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => {
         clearInterval(heartbeat);
         sseClients.delete(res);
+        broadcastStatus();
       });
       return;
     }
 
-    // External Donate Webhook (protected by x-webhook-secret)
+    // External Donate Webhook (checks x-webhook-secret ONLY when WEBHOOK_SECRET env var is set)
     if (method === 'POST' && pathname === '/webhook/donate') {
       const expectedSecret = process.env.WEBHOOK_SECRET || '';
-      if (!hasValidWebhookSecret()) {
-        sendJson(res, 503, { error: 'WEBHOOK_SECRET chưa được cấu hình trên máy chủ.' });
-        return;
-      }
       const provided = req.headers['x-webhook-secret'];
-      if (!verifyWebhookSecret(provided, expectedSecret)) {
+      if (!verifyWebhookRequest(provided, expectedSecret)) {
         sendJson(res, 401, { error: 'Sai x-webhook-secret.' });
         return;
       }
@@ -845,9 +836,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Protected Admin Endpoints
+    // Control APIs (open directly without password)
     if (method === 'POST' && pathname === '/api/connect') {
-      if (!requireAdmin(req, res)) return;
       const body = await readJsonBody(req);
       try {
         const snapshot = await connectTikTok(body?.username);
@@ -859,20 +849,24 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/disconnect') {
-      if (!requireAdmin(req, res)) return;
-      await disconnectTikTok('Người quản trị đã ngắt kết nối TikTok LIVE.');
+      await disconnectTikTok('Đã ngắt kết nối TikTok LIVE.');
       sendJson(res, 200, { ok: true, state: getPublicSnapshot() });
       return;
     }
 
     if (method === 'GET' && pathname === '/api/config') {
-      if (!requireAdmin(req, res)) return;
-      sendJson(res, 200, { ok: true, config });
+      sendJson(res, 200, {
+        ok: true,
+        config: {
+          ...config,
+          openRouterConfigured: hasValidOpenRouterKey(),
+          openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
+        },
+      });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/config') {
-      if (!requireAdmin(req, res)) return;
       const body = await readJsonBody(req);
 
       if (body?.enabledEvents && typeof body.enabledEvents === 'object') {
@@ -926,26 +920,36 @@ const server = http.createServer(async (req, res) => {
           .filter(Boolean)
           .slice(0, 300);
       }
+      if (body?.clearOpenRouterApiKey === true) {
+        runtimeOpenRouterKey = '';
+      } else if (typeof body?.openRouterApiKey === 'string' && body.openRouterApiKey.trim()) {
+        runtimeOpenRouterKey = body.openRouterApiKey.trim().slice(0, 200);
+      }
 
       addLog({
         type: 'system',
         label: 'Cấu hình',
-        text: 'Đã cập nhật cấu hình sự kiện và bộ lọc.',
+        text: 'Đã cập nhật cấu hình sự kiện, giọng đọc và bộ lọc.',
         status: 'info',
       });
       broadcastStatus();
-      sendJson(res, 200, { ok: true, config });
+      sendJson(res, 200, {
+        ok: true,
+        config: {
+          ...config,
+          openRouterConfigured: hasValidOpenRouterKey(),
+          openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
+        },
+      });
       return;
     }
 
     if (method === 'GET' && pathname === '/api/gifts') {
-      if (!requireAdmin(req, res)) return;
       sendJson(res, 200, { ok: true, gifts: giftsDict });
       return;
     }
 
     if (method === 'POST' && pathname === '/api/gifts') {
-      if (!requireAdmin(req, res)) return;
       const body = await readJsonBody(req);
       const nextGifts = body?.gifts || body;
       if (!nextGifts || typeof nextGifts !== 'object') {
@@ -982,7 +986,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/test') {
-      if (!requireAdmin(req, res)) return;
       const body = await readJsonBody(req);
       const type = String(body?.type || 'chat').trim();
 
@@ -1053,7 +1056,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'POST' && pathname === '/api/clear-queue') {
-      if (!requireAdmin(req, res)) return;
       const cleared = speechQueue.clear();
       welcomeBatcher.clear();
       addLog({
