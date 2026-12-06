@@ -530,26 +530,14 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-tts-model">Model OpenRouter (Tiếng Việt)</label>
+              <label class="field-label" for="select-tts-model">Model OpenRouter (dưới $1/1M ký tự hoặc miễn phí)</label>
               <select id="select-tts-model">
-                <option value="fish-audio/s3-pro:free">Fish Audio S3 Pro (Free · Hỗ trợ tiếng Việt)</option>
-                <option value="fish-audio/s2.1-pro">Fish Audio S2.1 Pro (Đa ngôn ngữ · Tiếng Việt)</option>
-                <option value="fish-audio/s2-pro">Fish Audio S2 Pro (Đa ngôn ngữ · Tiếng Việt)</option>
-                <option value="microsoft/mai-voice-2.1-flash">Microsoft MAI-Voice 2.1 Flash (Giọng vi-VN · Độ trễ thấp)</option>
-                <option value="microsoft/mai-voice-2.1">Microsoft MAI-Voice 2.1 (Giọng vi-VN · Chất lượng cao)</option>
-                <option value="google/gemini-2.5-flash-tts">Google Gemini 2.5 Flash TTS (Hỗ trợ tiếng Việt)</option>
-                <option value="google/gemini-3.8-flash-lite-tts">Google Gemini 3.8 Flash Lite TTS (Nhanh · Tiếng Việt)</option>
-                <option value="google/gemini-3.8-flash-tts">Google Gemini 3.8 Flash TTS (Tự nhiên · Tiếng Việt)</option>
-                <option value="elevenlabs/eleven-flash-v2.5">ElevenLabs Flash v2.5 (Siêu nhanh · 32 ngôn ngữ gồm tiếng Việt)</option>
-                <option value="elevenlabs/eleven-v4-turbo">ElevenLabs v4 Turbo (90+ ngôn ngữ gồm tiếng Việt)</option>
-                <option value="elevenlabs/eleven-v3">ElevenLabs v3 (Biểu cảm · 70+ ngôn ngữ gồm tiếng Việt)</option>
-                <option value="minimax/speech-2.8-turbo">MiniMax Speech 2.8 Turbo (40+ ngôn ngữ gồm tiếng Việt)</option>
-                <option value="__custom__">Tự nhập model khác...</option>
+                <option value="fish-audio/s3-pro:free">Fish Audio S3 Pro (Hỗ trợ tiếng Việt) · Miễn phí · $0 / 1M ký tự</option>
               </select>
             </div>
             <div class="field-group" style="margin-bottom: 0;">
               <label class="field-label" for="input-tts-model">Mã model đang dùng</label>
-              <input id="input-tts-model" type="text" class="input mono" value="fish-audio/s3-pro:free" placeholder="fish-audio/s3-pro:free" />
+              <input id="input-tts-model" type="text" class="input mono" value="fish-audio/s3-pro:free" placeholder="fish-audio/s3-pro:free" readonly />
             </div>
           </div>
 
@@ -610,7 +598,7 @@
         <section class="panel" aria-labelledby="sim-heading">
           <div class="panel-header">
             <h2 id="sim-heading" class="panel-title">Test giả lập từng sự kiện</h2>
-            <span class="panel-meta">Đẩy thẳng về Link Đọc</span>
+            <span class="panel-meta">Phát thử ngay tại đây, không cần mở Link Đọc</span>
           </div>
 
           <div class="field-group">
@@ -722,7 +710,7 @@
       const FALLBACK_TTS_MODELS = [
         {
           id: 'fish-audio/s3-pro:free',
-          label: 'Fish Audio S3 Pro (Free · Hỗ trợ tiếng Việt)',
+          label: 'Fish Audio S3 Pro (Hỗ trợ tiếng Việt)',
           defaultVoice: '',
           allowCustomVoice: true,
           voices: [{ value: '', label: 'Mặc định (Fish Audio S3 Pro)' }],
@@ -737,6 +725,8 @@
         snapshot: null,
         ttsModels: FALLBACK_TTS_MODELS,
         seenAutoSwitchAt: null,
+        previewAudioContext: null,
+        previewing: false,
       };
 
       const el = {
@@ -813,6 +803,89 @@
         return data;
       }
 
+      function preparePreviewAudio() {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) return null;
+        if (!setupState.previewAudioContext) {
+          setupState.previewAudioContext = new AudioContextConstructor();
+        }
+        if (setupState.previewAudioContext.state === 'suspended') {
+          void setupState.previewAudioContext.resume().catch(() => {});
+        }
+        return setupState.previewAudioContext;
+      }
+
+      function playBrowserPreview(text) {
+        return new Promise((resolve, reject) => {
+          if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+            reject(new Error('Trình duyệt không hỗ trợ phát âm thanh.'));
+            return;
+          }
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = 'vi-VN';
+          const voices = typeof window.speechSynthesis.getVoices === 'function'
+            ? window.speechSynthesis.getVoices()
+            : [];
+          const viVoice = voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith('vi'));
+          if (viVoice) utterance.voice = viVoice;
+          utterance.onend = resolve;
+          utterance.onerror = () => reject(new Error('Trình duyệt không phát được giọng đọc dự phòng.'));
+          window.speechSynthesis.speak(utterance);
+        });
+      }
+
+      async function playTestPreview(result, audioContext) {
+        let playbackError = '';
+        if (result.audioBase64) {
+          const binary = window.atob(result.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+          const buffer = bytes.buffer;
+
+          if (audioContext) {
+            try {
+              if (audioContext.state === 'suspended') await audioContext.resume();
+              const decoded = await audioContext.decodeAudioData(buffer.slice(0));
+              await new Promise((resolve) => {
+                const source = audioContext.createBufferSource();
+                source.buffer = decoded;
+                source.connect(audioContext.destination);
+                source.onended = resolve;
+                source.start(0);
+              });
+              return { mode: 'OpenRouter', warning: '' };
+            } catch (error) {
+              playbackError = error.message || 'Web Audio không giải mã được âm thanh.';
+            }
+          }
+
+          try {
+            const blob = new Blob([buffer], { type: result.audioMime || 'audio/mpeg' });
+            const url = URL.createObjectURL(blob);
+            const audio = new Audio(url);
+            try {
+              const playback = new Promise((resolve, reject) => {
+                audio.onended = resolve;
+                audio.onerror = () => reject(new Error('Trình duyệt không giải mã được âm thanh test.'));
+              });
+              await audio.play();
+              await playback;
+            } finally {
+              URL.revokeObjectURL(url);
+            }
+            return { mode: 'OpenRouter', warning: '' };
+          } catch (error) {
+            playbackError = error.message || 'Trình duyệt không phát được âm thanh test.';
+          }
+        }
+
+        if (!result.text) {
+          throw new Error(playbackError || 'Không thể phát âm thanh test từ model.');
+        }
+        await playBrowserPreview(result.text);
+        return { mode: 'giọng trình duyệt', warning: playbackError };
+      }
+
       function findModelSpec(modelId) {
         const clean = String(modelId || '').trim();
         return setupState.ttsModels.find((m) => m.id === clean) || null;
@@ -826,18 +899,16 @@
         for (const m of setupState.ttsModels) {
           const opt = document.createElement('option');
           opt.value = m.id;
-          opt.textContent = m.label || m.id;
+          const price = m.pricePerMillionCharsUsd;
+          const priceLabel = price === 0 ? 'Miễn phí · $0 / 1M ký tự' : '$' + price + ' / 1M ký tự';
+          opt.textContent = (m.label || m.id) + ' · ' + priceLabel;
           el.selectTtsModel.appendChild(opt);
         }
-        const customOpt = document.createElement('option');
-        customOpt.value = '__custom__';
-        customOpt.textContent = 'Tự nhập model khác...';
-        el.selectTtsModel.appendChild(customOpt);
       }
 
       function syncModelPresetDropdown(modelId) {
         const spec = findModelSpec(modelId);
-        el.selectTtsModel.value = spec ? spec.id : '__custom__';
+        el.selectTtsModel.value = spec ? spec.id : 'fish-audio/s3-pro:free';
       }
 
       function syncVoicePresetDropdown(voiceId) {
@@ -1127,21 +1198,11 @@
       }
 
       el.selectTtsModel.addEventListener('change', () => {
-        if (el.selectTtsModel.value !== '__custom__') {
-          const selectedId = el.selectTtsModel.value;
-          const spec = findModelSpec(selectedId);
-          el.inputTtsModel.value = selectedId;
-          el.inputVoiceId.value = spec ? (spec.defaultVoice || '') : '';
-          renderVoiceOptionsForModel(selectedId, el.inputVoiceId.value);
-        } else {
-          renderVoiceOptionsForModel(el.inputTtsModel.value.trim(), el.inputVoiceId.value.trim());
-        }
-      });
-
-      el.inputTtsModel.addEventListener('input', () => {
-        const typedModel = el.inputTtsModel.value.trim();
-        syncModelPresetDropdown(typedModel);
-        renderVoiceOptionsForModel(typedModel, el.inputVoiceId.value.trim());
+        const selectedId = el.selectTtsModel.value;
+        const spec = findModelSpec(selectedId);
+        el.inputTtsModel.value = selectedId;
+        el.inputVoiceId.value = spec ? (spec.defaultVoice || '') : '';
+        renderVoiceOptionsForModel(selectedId, el.inputVoiceId.value);
       });
 
       el.selectVoicePreset.addEventListener('change', () => {
@@ -1237,17 +1298,42 @@
 
       for (const btn of document.querySelectorAll('[data-test-type]')) {
         btn.addEventListener('click', async () => {
+          if (setupState.previewing) return;
           const type = btn.getAttribute('data-test-type');
+          const audioContext = preparePreviewAudio();
+          setupState.previewing = true;
+          const testButtons = Array.from(document.querySelectorAll('[data-test-type]'));
+          testButtons.forEach((button) => { button.disabled = true; });
+          hideNotice(el.configFeedback);
           try {
-            await apiFetch('/api/test', {
+            const result = await apiFetch('/api/test', {
               method: 'POST',
               body: JSON.stringify({
                 type,
                 text: el.inputTestText.value.trim(),
+                preview: true,
               }),
             });
+            if (result.filtered) {
+              showNotice(el.configFeedback, 'Câu test bị bộ lọc từ cấm chặn nên không phát.', 'err');
+              return;
+            }
+            const playback = await playTestPreview(result, audioContext);
+            const playbackWarning = result.errorReason || playback.warning;
+            if (playbackWarning) {
+              showNotice(
+                el.configFeedback,
+                'Đang phát bằng ' + playback.mode + ': ' + playbackWarning,
+                'err'
+              );
+            } else {
+              showNotice(el.configFeedback, 'Đã phát test bằng ' + playback.mode + '.', 'ok');
+            }
           } catch (err) {
             showNotice(el.configFeedback, err.message, 'err');
+          } finally {
+            setupState.previewing = false;
+            testButtons.forEach((button) => { button.disabled = false; });
           }
         });
       }

@@ -111,7 +111,7 @@ const config = {
   welcomeBatchMs: Math.max(500, Number(process.env.WELCOME_BATCH_MS) || 3000),
   welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
   followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
-  ttsModel: process.env.TTS_MODEL || DEFAULT_TTS_MODEL,
+  ttsModel: findVietnameseTtsModel(process.env.TTS_MODEL)?.id || DEFAULT_TTS_MODEL,
   voiceId: process.env.VOICE_ID || '',
   autoSwitchOn429: process.env.AUTO_SWITCH_ON_429 !== 'false',
   readUsername: true,
@@ -905,6 +905,14 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/config') {
       const body = await readJsonBody(req);
 
+      if (body?.ttsModel !== undefined && (
+        typeof body.ttsModel !== 'string' ||
+        !findVietnameseTtsModel(body.ttsModel)
+      )) {
+        sendJson(res, 400, { error: 'Chỉ được chọn model hỗ trợ tiếng Việt, miễn phí hoặc dưới $1/1M ký tự.' });
+        return;
+      }
+
       if (body?.enabledEvents && typeof body.enabledEvents === 'object') {
         for (const key of ['donate', 'gift', 'chat', 'follow', 'member']) {
           if (typeof body.enabledEvents[key] === 'boolean') {
@@ -942,8 +950,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const prevModel = config.ttsModel;
-      if (typeof body?.ttsModel === 'string' && body.ttsModel.trim()) {
-        config.ttsModel = body.ttsModel.trim().slice(0, 120);
+      if (typeof body?.ttsModel === 'string') {
+        config.ttsModel = body.ttsModel.trim();
       }
       if (typeof body?.voiceId === 'string') {
         config.voiceId = body.voiceId.trim().slice(0, 120);
@@ -1033,13 +1041,35 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const type = String(body?.type || 'chat').trim();
 
+      async function respondWithTestSpeech({ type: eventType, user, text, meta = {} }) {
+        if (body?.preview !== true) {
+          enqueueSpeech({ type: eventType, user, text, meta: { ...meta, simulated: true } });
+          sendJson(res, 200, { ok: true, text });
+          return;
+        }
+
+        const cleanText = sanitizeForSpeech(text, 240);
+        if (!cleanText) {
+          sendJson(res, 400, { error: 'Nội dung test không hợp lệ.' });
+          return;
+        }
+        const synth = await synthesizeOpenRouterAudio(cleanText);
+        addLog({
+          type: eventType,
+          user,
+          text: cleanText,
+          status: 'test',
+          meta: { ...meta, simulated: true },
+        });
+        sendJson(res, 200, { ok: true, text: cleanText, ...synth });
+      }
+
       if (type === 'donate') {
         const donor = String(body?.user || 'Minh Anh').trim();
         const amount = Number(body?.amount ?? 50000);
         const note = String(body?.text || 'Chúc streamer buổi tối vui vẻ!').trim();
         const spokenText = `Cảm ơn ${donor} vừa ủng hộ ${formatVnd(amount)} với lời nhắn: ${note}!`;
-        enqueueSpeech({ type: 'donate', user: donor, text: spokenText, meta: { simulated: true, amount } });
-        sendJson(res, 200, { ok: true, text: spokenText });
+        await respondWithTestSpeech({ type, user: donor, text: spokenText, meta: { amount } });
         return;
       }
 
@@ -1050,8 +1080,7 @@ const server = http.createServer(async (req, res) => {
         const repeatCount = Math.max(1, Number(body?.repeatCount) || 3);
         const viName = translateGiftName(giftsDict, giftId, giftName);
         const spokenText = `Cảm ơn ${user} đã tặng ${repeatCount} ${viName}!`;
-        enqueueSpeech({ type: 'gift', user, text: spokenText, meta: { simulated: true, giftId, giftName, repeatCount } });
-        sendJson(res, 200, { ok: true, text: spokenText });
+        await respondWithTestSpeech({ type, user, text: spokenText, meta: { giftId, giftName, repeatCount } });
         return;
       }
 
@@ -1072,16 +1101,14 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         const spokenText = config.readUsername ? `${user} nói: ${filtered.filteredText}` : filtered.filteredText;
-        enqueueSpeech({ type: 'chat', user, text: spokenText, meta: { simulated: true } });
-        sendJson(res, 200, { ok: true, text: spokenText });
+        await respondWithTestSpeech({ type, user, text: spokenText });
         return;
       }
 
       if (type === 'follow') {
         const user = String(body?.user || 'Quốc Khánh').trim();
         const spokenText = `Cảm ơn ${user} đã theo dõi kênh!`;
-        enqueueSpeech({ type: 'follow', user, text: spokenText, meta: { simulated: true } });
-        sendJson(res, 200, { ok: true, text: spokenText });
+        await respondWithTestSpeech({ type, user, text: spokenText });
         return;
       }
 
@@ -1090,8 +1117,7 @@ const server = http.createServer(async (req, res) => {
           ? body.names
           : ['Tuấn Kiệt', 'Thảo Vy', 'Gia Huy'];
         const spokenText = `Chào mừng ${names.slice(0, -1).join(', ')} và ${names[names.length - 1]} vừa tham gia phòng live!`;
-        enqueueSpeech({ type: 'member', user: names.join(', '), text: spokenText, meta: { simulated: true, count: names.length } });
-        sendJson(res, 200, { ok: true, text: spokenText });
+        await respondWithTestSpeech({ type, user: names.join(', '), text: spokenText, meta: { count: names.length } });
         return;
       }
 
