@@ -27,6 +27,7 @@ import {
   isEligibleVietnameseTtsModel,
   synthesizeVieNeuSpeech,
 } from './ttsModels.js';
+import { splitTextReadChunks, synthesizeTextRead } from './textreadTts.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -226,6 +227,52 @@ test('VieNeu synthesis sends one local-compatible request and returns audio', as
   assert.equal(result.ok, true);
   assert.equal(result.usedVoice, 'Mai Anh');
   assert.deepEqual(result.buffer, Buffer.from([1, 2]));
+});
+
+test('TextRead free TTS splits long Vietnamese text into capped chunks and fetches MP3 audio', async () => {
+  const requests: string[] = [];
+  const result = await synthesizeTextRead('Xin chào các bạn, hôm nay thế nào?', {
+    speaker: 'speaker2',
+    fetchImpl: async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      requests.push(url.toString());
+      if (url.pathname === '/tts/convert') {
+        assert.ok(Array.from(url.searchParams.get('text') || '').length <= 16);
+        assert.equal(url.searchParams.get('language'), 'vietnamese');
+        assert.equal(url.searchParams.get('speaker'), 'speaker2');
+        return new Response(JSON.stringify({
+          code: 0,
+          message: 'OK',
+          audio: 'https://textreadtts.com/tts/cache/sample.mp3',
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(Buffer.from('ID3'), {
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+
+  assert.ok(result.audioParts.length > 1);
+  assert.equal(result.audioMime, 'audio/mpeg');
+  assert.equal(Buffer.from(result.audioParts[0], 'base64').toString(), 'ID3');
+  assert.equal(requests.length, result.audioParts.length * 2);
+  assert.equal(splitTextReadChunks('Xin chào các bạn').length, 1);
+});
+
+test('TextRead free TTS rejects invalid voices and failed provider responses', async () => {
+  await assert.rejects(
+    synthesizeTextRead('Xin chào', { speaker: 'unknown' }),
+    /không hợp lệ/
+  );
+  await assert.rejects(
+    synthesizeTextRead('Xin chào', {
+      fetchImpl: async () => new Response(JSON.stringify({
+        code: 1,
+        message: 'Text exceeds character limit.',
+      }), { headers: { 'Content-Type': 'application/json' } }),
+    }),
+    /Text exceeds character limit/
+  );
 });
 
 test('event emotion cues are limited to gifts, follows, and new members', () => {

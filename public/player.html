@@ -669,9 +669,13 @@
               (item.label || item.type) + (item.user ? ' · ' + item.user : '');
             el.nowText.textContent = item.text;
 
-            const audioData = item.audioBase64 || item.wavBase64;
-            if (audioData) {
-              await playAudioBuffer(audioData, item.audioMime || 'audio/wav');
+            const audioParts = Array.isArray(item.audioParts) && item.audioParts.length > 0
+              ? item.audioParts
+              : [item.audioBase64 || item.wavBase64].filter(Boolean);
+            if (audioParts.length > 0) {
+              for (const audioPart of audioParts) {
+                await playAudioBuffer(audioPart, item.audioMime || 'audio/wav');
+              }
             } else {
               await playFallbackSpeech(item.text);
             }
@@ -699,7 +703,9 @@
         } else {
           el.statAudio.textContent = 'Sẵn sàng phát loa';
           el.statAudio.className = 'summary-value status-ok';
-          el.statTtsMode.textContent = snap?.ttsModel
+          el.statTtsMode.textContent = snap?.ttsProvider === 'textreadtts-free'
+            ? 'TextReadTTS · miễn phí'
+            : snap?.ttsModel
             ? 'VieNeu self-host · ' + snap.ttsModel
             : 'Web Speech fallback';
         }
@@ -721,7 +727,9 @@
 
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
-        el.statVoice.textContent = snap.ttsModel
+        el.statVoice.textContent = snap.ttsProvider === 'textreadtts-free'
+          ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam')
+          : snap.ttsModel
           ? 'Model: ' + snap.ttsModel + ' · Giọng: ' + (snap.voiceId || 'mặc định')
           : 'Giọng trình duyệt tiếng Việt';
       }

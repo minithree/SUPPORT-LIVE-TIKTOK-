@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Link Setup · TikTok LIVE Voice Studio</title>
-  <meta name="description" content="Trang cấu hình kênh TikTok LIVE, giọng đọc VieNeu TTS tiếng Việt, từ cấm, từ điển quà và test sự kiện." />
+  <meta name="description" content="Trang cấu hình TikTok LIVE, TTS tiếng Việt miễn phí, từ cấm, từ điển quà và test sự kiện." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -423,7 +423,7 @@
       <div class="summary-cell">
         <span class="summary-label">Hàng đợi & Giọng đọc</span>
         <span id="stat-queue" class="summary-value tabular">0 chờ phát</span>
-        <span id="stat-voice" class="summary-sub">VieNeu-TTS v3 Turbo · self-host tiếng Việt</span>
+        <span id="stat-voice" class="summary-sub">TextReadTTS · giọng nam · miễn phí</span>
       </div>
       <div class="summary-cell">
         <span class="summary-label">Thống kê sự kiện</span>
@@ -455,10 +455,10 @@
           <div id="tiktok-error-box" class="notice notice-err hidden" role="alert"></div>
         </section>
 
-        <!-- Event toggles, local Vietnamese TTS, and banned words -->
+        <!-- Event toggles, Vietnamese TTS, and banned words -->
         <section class="panel" aria-labelledby="config-heading">
           <div class="panel-header">
-            <h2 id="config-heading" class="panel-title">Tính năng, VieNeu TTS & Bộ lọc</h2>
+            <h2 id="config-heading" class="panel-title">Tính năng, TTS tiếng Việt & Bộ lọc</h2>
             <button id="btn-save-config" type="button" class="btn btn-sm btn-primary">Lưu cấu hình</button>
           </div>
 
@@ -519,47 +519,20 @@
             </div>
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="tts-endpoint-label">VieNeu TTS self-host endpoint</label>
-            <input id="tts-endpoint-label" type="text" class="input mono" value="http://127.0.0.1:8000/v1/audio/speech" readonly />
-            <span class="summary-sub">Đổi endpoint bằng biến TTS_ENDPOINT trong .env nếu VieNeu chạy trên máy/port khác.</span>
-          </div>
-
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-tts-model">Model VieNeu tiếng Việt</label>
-              <select id="select-tts-model" disabled>
-                <option value="" selected>Đang tải model...</option>
+              <label class="field-label" for="select-textread-speaker">Giọng đọc tiếng Việt (TextReadTTS miễn phí)</label>
+              <select id="select-textread-speaker">
+                <option value="speaker2">Giọng nam</option>
+                <option value="speaker1">Giọng nữ</option>
               </select>
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-tts-model">Model ID gửi tới VieNeu</label>
-              <input id="input-tts-model" type="text" class="input mono" value="" readonly />
-            </div>
-          </div>
-
-          <div class="two-col">
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-voice-preset">Giọng đọc tiếng Việt</label>
-              <select id="select-voice-preset" disabled>
-                <option value="">Đang tải voice...</option>
-              </select>
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-voice-id">Voice ID</label>
-              <input id="input-voice-id" type="text" class="input mono" value="" readonly disabled />
             </div>
           </div>
 
           <div class="notice notice-info">
-            <strong>Chạy VieNeu API cục bộ (không cần API key):</strong><br />
-            <code>git clone https://github.com/pnnbao97/VieNeu-TTS.git</code>, mở thư mục
-            <code>VieNeu-TTS</code>, chạy <code>uv sync</code>, sau đó
-            <code>uv run python -m apps.openai_speech</code>. Dùng
-            <code>uv sync --extra cuda</code> nếu muốn tăng tốc bằng CUDA.
-            Server mặc định lắng nghe ở <code>127.0.0.1:8000</code>.
-            <a href="https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo" target="_blank" rel="noopener noreferrer">Model card trên Hugging Face</a>.
-            Các sự kiện follow, quà và người mới được thêm cue <code>[cười]</code>.
+            <strong>TextReadTTS miễn phí:</strong> nội dung cần đọc được gửi tới dịch vụ này để tạo MP3.
+            Câu dài được chia thành các đoạn ngắn; nếu API lỗi hoặc từ chối, Player sẽ dùng giọng trình duyệt.
+            <a href="https://textreadtts.com/vietnamese.html?lang=vi" target="_blank" rel="noopener noreferrer">Thông tin dịch vụ</a>.
           </div>
 
           <div class="two-col">
@@ -711,16 +684,12 @@
 
   <script>
     (function () {
-      const FALLBACK_TTS_MODELS = [
-      ];
-
       const setupState = {
         logs: [],
         logFilter: 'all',
         dictScope: 'byName',
         gifts: { byId: {}, byName: {} },
         snapshot: null,
-        ttsModels: FALLBACK_TTS_MODELS,
         previewAudioContext: null,
         previewing: false,
       };
@@ -745,11 +714,7 @@
         toggleGift: document.getElementById('toggle-gift'),
         toggleFollow: document.getElementById('toggle-follow'),
         toggleDonate: document.getElementById('toggle-donate'),
-        ttsEndpointLabel: document.getElementById('tts-endpoint-label'),
-        selectTtsModel: document.getElementById('select-tts-model'),
-        inputTtsModel: document.getElementById('input-tts-model'),
-        selectVoicePreset: document.getElementById('select-voice-preset'),
-        inputVoiceId: document.getElementById('input-voice-id'),
+        selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
         selectFilterMode: document.getElementById('select-filter-mode'),
         inputMaxChat: document.getElementById('input-max-chat'),
         selectReadUsername: document.getElementById('select-read-username'),
@@ -841,8 +806,32 @@
 
       async function playTestPreview(result, audioContext) {
         let playbackError = '';
-        if (result.audioBase64) {
-          const binary = window.atob(result.audioBase64);
+        const audioParts = Array.isArray(result.audioParts) && result.audioParts.length > 0
+          ? result.audioParts
+          : [result.audioBase64].filter(Boolean);
+        if (audioParts.length > 0) {
+          if (audioParts.length > 1) {
+            for (const audioPart of audioParts) {
+              const binary = window.atob(audioPart);
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+              const url = URL.createObjectURL(new Blob([bytes], { type: result.audioMime || 'audio/mpeg' }));
+              const audio = new Audio(url);
+              try {
+                  const playback = new Promise((resolve, reject) => {
+                  audio.onended = resolve;
+                  audio.onerror = () => reject(new Error('Trình duyệt không giải mã được âm thanh test.'));
+                });
+                  await audio.play();
+                  await playback;
+              } finally {
+                URL.revokeObjectURL(url);
+              }
+            }
+            return { mode: result.ttsMode || 'TTS', warning: '' };
+          }
+
+          const binary = window.atob(audioParts[0]);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
           const buffer = bytes.buffer;
@@ -858,7 +847,7 @@
                 source.onended = resolve;
                 source.start(0);
               });
-              return { mode: 'VieNeu TTS', warning: '' };
+              return { mode: result.ttsMode || 'TTS', warning: '' };
             } catch (error) {
               playbackError = error.message || 'Web Audio không giải mã được âm thanh.';
             }
@@ -878,7 +867,7 @@
             } finally {
               URL.revokeObjectURL(url);
             }
-            return { mode: 'VieNeu TTS', warning: '' };
+            return { mode: result.ttsMode || 'TTS', warning: '' };
           } catch (error) {
             playbackError = error.message || 'Trình duyệt không phát được âm thanh test.';
           }
@@ -889,81 +878,6 @@
         }
         await playBrowserPreview(result.text);
         return { mode: 'giọng trình duyệt', warning: playbackError };
-      }
-
-      function findModelSpec(modelId) {
-        const clean = String(modelId || '').trim();
-        return setupState.ttsModels.find((m) => m.id === clean) || null;
-      }
-
-      function populateModelOptions(models) {
-        if (Array.isArray(models) && models.length > 0) {
-          setupState.ttsModels = models;
-        } else if (Array.isArray(models)) {
-          setupState.ttsModels = [];
-        }
-        el.selectTtsModel.innerHTML = '';
-        el.selectTtsModel.disabled = setupState.ttsModels.length === 0;
-        if (setupState.ttsModels.length === 0) {
-          const emptyOpt = document.createElement('option');
-          emptyOpt.value = '';
-          emptyOpt.textContent = 'Không tải được model VieNeu TTS';
-          emptyOpt.selected = true;
-          el.selectTtsModel.appendChild(emptyOpt);
-        }
-        for (const m of setupState.ttsModels) {
-          const opt = document.createElement('option');
-          opt.value = m.id;
-          opt.textContent = (m.label || m.id) + ' · Self-host, không phí API';
-          el.selectTtsModel.appendChild(opt);
-        }
-      }
-
-      function syncModelPresetDropdown(modelId) {
-        const spec = findModelSpec(modelId);
-        el.selectTtsModel.value = spec ? spec.id : '';
-      }
-
-      function syncVoicePresetDropdown(voiceId) {
-        const available = Array.from(el.selectVoicePreset.options).map((o) => o.value);
-        if (available.includes(voiceId)) {
-          el.selectVoicePreset.value = voiceId;
-        } else if (available.includes('__custom__')) {
-          el.selectVoicePreset.value = '__custom__';
-        } else if (available.length > 0) {
-          el.selectVoicePreset.value = available[0];
-        }
-      }
-
-      function renderVoiceOptionsForModel(modelId, currentVoice) {
-        const spec = findModelSpec(modelId);
-        el.selectVoicePreset.innerHTML = '';
-
-        const voiceList = spec && Array.isArray(spec.voices) && spec.voices.length > 0
-          ? spec.voices
-          : [{ value: '', label: 'Chưa có voice model đủ điều kiện' }];
-        const allowCustom = Boolean(spec) && spec.allowCustomVoice !== false;
-        el.selectVoicePreset.disabled = !spec;
-        el.inputVoiceId.disabled = !spec;
-        el.inputVoiceId.readOnly = !allowCustom;
-
-        for (const v of voiceList) {
-          const opt = document.createElement('option');
-          opt.value = v.value;
-          opt.textContent = v.label || v.value || 'Mặc định';
-          el.selectVoicePreset.appendChild(opt);
-        }
-
-        if (allowCustom) {
-          const customOpt = document.createElement('option');
-          customOpt.value = '__custom__';
-          customOpt.textContent = 'Tự nhập VOICE_ID khác...';
-          el.selectVoicePreset.appendChild(customOpt);
-        }
-
-        el.inputVoiceId.placeholder = spec ? 'Chọn một giọng VieNeu' : 'Chưa có model';
-
-        syncVoicePresetDropdown(String(currentVoice || '').trim());
       }
 
       function renderSummary() {
@@ -989,10 +903,9 @@
 
         el.statPlayers.textContent = (snap.playerClients || 0) + ' trình phát';
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
-        const voiceLabel = snap.voiceId ? snap.voiceId : 'mặc định';
-        const modelLabel = snap.ttsModel || 'VieNeu TTS';
-        el.statVoice.textContent = modelLabel + ' · Giọng ' + voiceLabel;
-        el.ttsEndpointLabel.value = snap.ttsEndpoint || 'http://127.0.0.1:8000/v1/audio/speech';
+        el.statVoice.textContent = snap.ttsProvider === 'textreadtts-free'
+          ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam') + ' · miễn phí'
+          : 'VieNeu · ' + (snap.voiceId || 'mặc định');
 
         const totalEvents =
           (snap.stats?.donate || 0) +
@@ -1118,9 +1031,6 @@
             apiFetch('/api/config'),
             apiFetch('/api/gifts'),
           ]);
-          if (Array.isArray(cfgRes.ttsModels) && cfgRes.ttsModels.length > 0) {
-            populateModelOptions(cfgRes.ttsModels);
-          }
           const cfg = cfgRes.config;
           if (cfg) {
             el.toggleDonate.checked = Boolean(cfg.enabledEvents?.donate);
@@ -1129,10 +1039,7 @@
             el.toggleFollow.checked = Boolean(cfg.enabledEvents?.follow);
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
-            el.inputTtsModel.value = cfg.ttsModel || '';
-            syncModelPresetDropdown(el.inputTtsModel.value);
-            el.inputVoiceId.value = cfg.voiceId || '';
-            renderVoiceOptionsForModel(el.inputTtsModel.value, el.inputVoiceId.value);
+            el.selectTextReadSpeaker.value = cfg.ttsSpeaker || 'speaker2';
             el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
@@ -1192,24 +1099,6 @@
         });
       }
 
-      el.selectTtsModel.addEventListener('change', () => {
-        const selectedId = el.selectTtsModel.value;
-        const spec = findModelSpec(selectedId);
-        el.inputTtsModel.value = selectedId;
-        el.inputVoiceId.value = spec ? (spec.defaultVoice || '') : '';
-        renderVoiceOptionsForModel(selectedId, el.inputVoiceId.value);
-      });
-
-      el.selectVoicePreset.addEventListener('change', () => {
-        if (el.selectVoicePreset.value !== '__custom__') {
-          el.inputVoiceId.value = el.selectVoicePreset.value;
-        }
-      });
-
-      el.inputVoiceId.addEventListener('input', () => {
-        syncVoicePresetDropdown(el.inputVoiceId.value.trim());
-      });
-
       el.formTiktokConnect.addEventListener('submit', async (e) => {
         e.preventDefault();
         const username = el.inputTiktokUsername.value.trim();
@@ -1255,8 +1144,7 @@
               member: el.toggleMember.checked,
             },
             chatFilterMode: el.selectFilterMode.value,
-            ttsModel: el.inputTtsModel.value.trim(),
-            voiceId: el.inputVoiceId.value.trim(),
+            ttsSpeaker: el.selectTextReadSpeaker.value,
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
             bannedWords,

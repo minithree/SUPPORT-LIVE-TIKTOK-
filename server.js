@@ -29,6 +29,7 @@ import {
   isAllowedVietnameseTtsVoice,
   synthesizeVieNeuSpeech,
 } from './lib/ttsModels.js';
+import { synthesizeTextRead } from './lib/textreadTts.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,6 +118,10 @@ const config = {
     ? process.env.VOICE_ID.trim()
     : DEFAULT_TTS_VOICE,
   ttsEndpoint: String(process.env.TTS_ENDPOINT || 'http://127.0.0.1:8000/v1/audio/speech').trim(),
+  ttsProvider: process.env.TTS_PROVIDER === 'vieneu' ? 'vieneu' : 'textreadtts-free',
+  ttsSpeaker: ['speaker1', 'speaker2'].includes(process.env.TEXTREAD_TTS_SPEAKER)
+    ? process.env.TEXTREAD_TTS_SPEAKER
+    : 'speaker2',
   readUsername: true,
   bannedWords: process.env.BANNED_WORDS
     ? process.env.BANNED_WORDS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -220,6 +225,8 @@ function getPublicSnapshot() {
     ttsModel: config.ttsModel,
     voiceId: config.voiceId,
     ttsEndpoint: config.ttsEndpoint,
+    ttsProvider: config.ttsProvider,
+    ttsSpeaker: config.ttsSpeaker,
     playerClients: countConnectedPlayers(),
   };
 }
@@ -313,12 +320,39 @@ async function callVieNeuSpeechOnce(requestBody) {
 }
 
 async function synthesizeVieNeuAudio(text) {
+  if (config.ttsProvider === 'textreadtts-free') {
+    try {
+      const result = await synthesizeTextRead(
+        text.replace(/\s*\[cười\]/gi, ''),
+        { speaker: config.ttsSpeaker }
+      );
+      return {
+        audioBase64: null,
+        audioParts: result.audioParts,
+        wavBase64: null,
+        audioMime: result.audioMime,
+        ttsMode: 'textreadtts-free',
+        errorReason: null,
+      };
+    } catch (err) {
+      return {
+        audioBase64: null,
+        audioParts: null,
+        wavBase64: null,
+        audioMime: 'audio/mpeg',
+        ttsMode: 'browser-fallback',
+        errorReason: err?.message || 'Không thể kết nối TextReadTTS.',
+      };
+    }
+  }
+
   if (!findVietnameseTtsModel(config.ttsModel)) {
     return {
       audioBase64: null,
       wavBase64: null,
       audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
+      audioParts: null,
       errorReason: `Model VieNeu TTS không hợp lệ: ${config.ttsModel}`,
     };
   }
@@ -336,6 +370,7 @@ async function synthesizeVieNeuAudio(text) {
       wavBase64: null,
       audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
+      audioParts: null,
       errorReason: result.errorReason || 'Lỗi tổng hợp giọng nói VieNeu.',
     };
   }
@@ -344,6 +379,7 @@ async function synthesizeVieNeuAudio(text) {
   return {
     ...encoded,
     ttsMode: 'vieneu-local',
+    audioParts: null,
     errorReason: null,
   };
 }
@@ -378,6 +414,7 @@ async function processSpeechQueue() {
           user: item.user,
           text: item.text,
           audioBase64: synth.audioBase64,
+          audioParts: synth.audioParts,
           audioMime: synth.audioMime,
           wavBase64: synth.wavBase64,
           ttsMode: synth.ttsMode,
@@ -761,7 +798,8 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         uptime: Math.round(process.uptime()),
         tiktokStatus: state.tiktokStatus,
-        ttsConfigured: Boolean(config.ttsEndpoint),
+        ttsProvider: config.ttsProvider,
+        ttsConfigured: true,
       });
       return;
     }
@@ -899,6 +937,10 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 400, { error: 'Chỉ được chọn voice VieNeu có trong danh sách hỗ trợ.' });
         return;
       }
+      if (body?.ttsSpeaker !== undefined && !['speaker1', 'speaker2'].includes(body.ttsSpeaker)) {
+        sendJson(res, 400, { error: 'Giọng TextReadTTS không hợp lệ.' });
+        return;
+      }
 
       if (body?.enabledEvents && typeof body.enabledEvents === 'object') {
         for (const key of ['donate', 'gift', 'chat', 'follow', 'member']) {
@@ -938,6 +980,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (typeof body?.ttsModel === 'string') {
         config.ttsModel = body.ttsModel.trim();
+      }
+      if (typeof body?.ttsSpeaker === 'string') {
+        config.ttsSpeaker = body.ttsSpeaker;
       }
       if (typeof body?.voiceId === 'string') {
         config.voiceId = body.voiceId.trim().slice(0, 120);
