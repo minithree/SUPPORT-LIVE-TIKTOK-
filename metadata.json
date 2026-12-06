@@ -1,0 +1,6 @@
+{
+  "name": "TikTok LIVE Voice Studio",
+  "description": "Web app đọc sự kiện TikTok LIVE và Webhook Donate bằng OpenRouter TTS, phát âm thanh trực tiếp qua trình duyệt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

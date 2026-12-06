@@ -1,0 +1,1079 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
+import { pcmToWavBase64 } from './lib/wav.js';
+import { DEFAULT_BANNED_WORDS, filterChatText, sanitizeForSpeech } from './lib/textFilter.js';
+import {
+  CooldownTracker,
+  PRIORITY_LABELS,
+  PrioritySpeechQueue,
+  WelcomeBatcher,
+  formatVnd,
+  translateGiftName,
+} from './lib/priorityQueue.js';
+import { AdminAuthManager, verifyWebhookSecret } from './lib/auth.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const GIFTS_FILE = path.resolve(__dirname, 'gifts_vi.json');
+const ENV_FILE = path.resolve(__dirname, '.env');
+
+function loadOptionalDotEnv(filePath) {
+  if (!fs.existsSync(filePath)) return;
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"')) ||
+        (val.startsWith("'") && val.endsWith("'"))
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch (err) {
+    console.error('[env] Không thể đọc tệp .env:', err.message);
+  }
+}
+
+loadOptionalDotEnv(ENV_FILE);
+
+const PORT = Number(process.env.PORT) || 3667;
+const HOST = '0.0.0.0';
+
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException]', err?.stack || err?.message || err);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
+});
+
+function loadGiftsDictionary() {
+  try {
+    const raw = fs.readFileSync(GIFTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      byId: parsed?.byId && typeof parsed.byId === 'object' ? parsed.byId : {},
+      byName: parsed?.byName && typeof parsed.byName === 'object' ? parsed.byName : {},
+    };
+  } catch {
+    return { byId: {}, byName: {} };
+  }
+}
+
+function saveGiftsDictionary(dict) {
+  const sanitized = {
+    byId: dict?.byId && typeof dict.byId === 'object' ? dict.byId : {},
+    byName: dict?.byName && typeof dict.byName === 'object' ? dict.byName : {},
+  };
+  fs.writeFileSync(GIFTS_FILE, `${JSON.stringify(sanitized, null, 2)}\n`, 'utf8');
+  return sanitized;
+}
+
+let giftsDict = loadGiftsDictionary();
+
+const config = {
+  enabledEvents: {
+    donate: true,
+    gift: true,
+    chat: true,
+    follow: true,
+    member: true,
+  },
+  chatFilterMode: process.env.CHAT_FILTER_MODE === 'mask' ? 'mask' : 'skip',
+  maxChatQueue: Math.max(1, Number(process.env.MAX_CHAT_QUEUE) || 15),
+  welcomeBatchMs: Math.max(500, Number(process.env.WELCOME_BATCH_MS) || 3000),
+  welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
+  followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
+  ttsModel: process.env.TTS_MODEL || 'heygen/heygen-voice-1-turbo:free',
+  voiceId: process.env.VOICE_ID || 'nadine',
+  readUsername: true,
+  bannedWords: process.env.BANNED_WORDS
+    ? process.env.BANNED_WORDS.split(',').map((s) => s.trim()).filter(Boolean)
+    : [...DEFAULT_BANNED_WORDS],
+};
+
+const authManager = new AdminAuthManager({
+  envPassword: process.env.ADMIN_PASSWORD || '',
+});
+
+const speechQueue = new PrioritySpeechQueue(config.maxChatQueue);
+const followCooldown = new CooldownTracker();
+const welcomeCooldown = new CooldownTracker();
+const pendingGiftCombos = new Map();
+
+const sseClients = new Set();
+const logs = [];
+const MAX_LOGS = 120;
+
+const state = {
+  tiktokStatus: 'disconnected', // disconnected | connecting | connected | error
+  tiktokUsername: '',
+  roomId: '',
+  viewerCount: 0,
+  lastError: '',
+  stats: {
+    donate: 0,
+    gift: 0,
+    chat: 0,
+    follow: 0,
+    member: 0,
+    filtered: 0,
+    spoken: 0,
+  },
+  currentlySpeaking: null,
+};
+
+let tiktokConnection = null;
+let isProcessingQueue = false;
+
+function hasValidOpenRouterKey() {
+  const key = String(process.env.OPENROUTER_API_KEY || '').trim();
+  return key.length > 10 && !key.includes('xxxxxxxx');
+}
+
+function hasValidWebhookSecret() {
+  const secret = String(process.env.WEBHOOK_SECRET || '').trim();
+  return secret.length > 0;
+}
+
+function broadcastSse(eventName, data) {
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(payload);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+function addLog(entry) {
+  const item = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    type: entry.type || 'system',
+    label: PRIORITY_LABELS[entry.type] || entry.label || 'Hệ thống',
+    user: entry.user || '',
+    text: entry.text || '',
+    status: entry.status || 'queued', // queued | spoken | filtered | error | info
+    meta: entry.meta || {},
+  };
+  logs.unshift(item);
+  if (logs.length > MAX_LOGS) {
+    logs.length = MAX_LOGS;
+  }
+  broadcastSse('log', item);
+  return item;
+}
+
+function broadcastStatus() {
+  broadcastSse('status', getPublicSnapshot());
+}
+
+function getPublicSnapshot() {
+  return {
+    tiktokStatus: state.tiktokStatus,
+    tiktokUsername: state.tiktokUsername,
+    roomId: state.roomId,
+    viewerCount: state.viewerCount,
+    lastError: state.lastError,
+    stats: { ...state.stats },
+    queueSize: speechQueue.size(),
+    queuePreview: speechQueue.snapshot(12),
+    currentlySpeaking: state.currentlySpeaking,
+    enabledEvents: { ...config.enabledEvents },
+    openRouterConfigured: hasValidOpenRouterKey(),
+    webhookConfigured: hasValidWebhookSecret(),
+    ttsModel: config.ttsModel,
+    voiceId: config.voiceId,
+  };
+}
+
+function enqueueSpeech({ type, user, text, meta = {} }) {
+  if (!config.enabledEvents[type]) {
+    return null;
+  }
+  const cleanText = sanitizeForSpeech(text, 240);
+  if (!cleanText) return null;
+
+  const result = speechQueue.enqueue({
+    type,
+    user,
+    text: cleanText,
+    meta,
+  });
+
+  if (result.enqueued) {
+    state.stats[type] = (state.stats[type] || 0) + 1;
+    addLog({
+      type,
+      user,
+      text: cleanText,
+      status: 'queued',
+      meta,
+    });
+    broadcastStatus();
+    void processSpeechQueue();
+  }
+  return result.item;
+}
+
+const welcomeBatcher = new WelcomeBatcher({
+  batchMs: config.welcomeBatchMs,
+  maxBatch: 5,
+  onFlush: ({ names, text }) => {
+    if (!config.enabledEvents.member) return;
+    enqueueSpeech({
+      type: 'member',
+      user: names.join(', '),
+      text,
+      meta: { count: names.length, names },
+    });
+  },
+});
+
+async function synthesizeOpenRouterWav(text) {
+  const apiKey = String(process.env.OPENROUTER_API_KEY || '').trim();
+  if (!hasValidOpenRouterKey()) {
+    return {
+      wavBase64: null,
+      ttsMode: 'browser-fallback',
+      errorReason: 'Chưa cấu hình OPENROUTER_API_KEY trên máy chủ.',
+    };
+  }
+
+  try {
+    const response = await fetch('https://openrouter.ai/api/v1/audio/speech', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: config.ttsModel,
+        input: text,
+        voice: config.voiceId,
+        response_format: 'pcm',
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      return {
+        wavBase64: null,
+        ttsMode: 'browser-fallback',
+        errorReason: `OpenRouter TTS HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`,
+      };
+    }
+
+    const arrayBuf = await response.arrayBuffer();
+    const pcmBuffer = Buffer.from(arrayBuf);
+    if (pcmBuffer.length === 0) {
+      return {
+        wavBase64: null,
+        ttsMode: 'browser-fallback',
+        errorReason: 'OpenRouter trả về dữ liệu âm thanh rỗng.',
+      };
+    }
+
+    const wavBase64 = pcmToWavBase64(pcmBuffer, 44100, 1, 16);
+    return { wavBase64, ttsMode: 'openrouter', errorReason: null };
+  } catch (err) {
+    return {
+      wavBase64: null,
+      ttsMode: 'browser-fallback',
+      errorReason: err?.message || 'Lỗi kết nối OpenRouter TTS.',
+    };
+  }
+}
+
+async function processSpeechQueue() {
+  if (isProcessingQueue) return;
+  isProcessingQueue = true;
+
+  try {
+    while (speechQueue.size() > 0) {
+      const item = speechQueue.dequeue();
+      if (!item) break;
+
+      state.currentlySpeaking = {
+        id: item.id,
+        type: item.type,
+        user: item.user,
+        text: item.text,
+      };
+      broadcastStatus();
+
+      const synth = await synthesizeOpenRouterWav(item.text);
+      state.stats.spoken += 1;
+
+      broadcastSse('audio', {
+        id: item.id,
+        type: item.type,
+        label: PRIORITY_LABELS[item.type] || item.type,
+        user: item.user,
+        text: item.text,
+        wavBase64: synth.wavBase64,
+        ttsMode: synth.ttsMode,
+        errorReason: synth.errorReason,
+        createdAt: item.createdAt,
+      });
+
+      if (synth.errorReason && hasValidOpenRouterKey()) {
+        addLog({
+          type: 'system',
+          label: 'TTS',
+          text: `Fallback giọng trình duyệt: ${synth.errorReason}`,
+          status: 'error',
+        });
+      }
+    }
+  } finally {
+    state.currentlySpeaking = null;
+    isProcessingQueue = false;
+    broadcastStatus();
+  }
+}
+
+function extractUser(data) {
+  const uniqueId = String(
+    data?.user?.uniqueId || data?.uniqueId || data?.user?.displayId || 'khách'
+  ).trim();
+  const nickname = String(
+    data?.user?.nickname || data?.nickname || uniqueId || 'khách'
+  ).trim();
+  const userId = String(
+    data?.user?.userId || data?.userId || uniqueId || nickname
+  ).trim();
+  return { uniqueId, nickname, userId };
+}
+
+function extractGift(data) {
+  const giftId = data?.giftId ?? data?.giftDetails?.giftId ?? data?.extendedGiftInfo?.id ?? null;
+  const giftName = String(
+    data?.giftDetails?.giftName ||
+      data?.extendedGiftInfo?.name ||
+      data?.giftName ||
+      'Gift'
+  ).trim();
+  const giftType = Number(
+    data?.giftDetails?.giftType ?? data?.extendedGiftInfo?.type ?? data?.giftType ?? 0
+  );
+  const repeatCount = Math.max(1, Number(data?.repeatCount) || 1);
+  const repeatEnd = Boolean(data?.repeatEnd);
+  return { giftId, giftName, giftType, repeatCount, repeatEnd };
+}
+
+function dispatchGiftSpeech({ userId, nickname, giftId, giftName, repeatCount }) {
+  if (!config.enabledEvents.gift) return;
+  const viName = translateGiftName(giftsDict, giftId, giftName);
+  const countPhrase = repeatCount > 1 ? `${repeatCount} ${viName}` : viName;
+  const text = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
+  enqueueSpeech({
+    type: 'gift',
+    user: nickname,
+    text,
+    meta: { userId, giftId, giftName, viName, repeatCount },
+  });
+}
+
+function clearPendingCombos() {
+  for (const entry of pendingGiftCombos.values()) {
+    clearTimeout(entry.timer);
+  }
+  pendingGiftCombos.clear();
+}
+
+async function disconnectTikTok(reasonText = 'Đã ngắt kết nối kênh TikTok.') {
+  clearPendingCombos();
+  welcomeBatcher.clear();
+
+  if (tiktokConnection) {
+    try {
+      tiktokConnection.removeAllListeners();
+      await tiktokConnection.disconnect();
+    } catch {
+      // ignore disconnect errors
+    }
+    tiktokConnection = null;
+  }
+
+  state.tiktokStatus = 'disconnected';
+  state.roomId = '';
+  state.viewerCount = 0;
+  addLog({
+    type: 'system',
+    label: 'Kết nối',
+    text: reasonText,
+    status: 'info',
+  });
+  broadcastStatus();
+}
+
+async function connectTikTok(rawUsername) {
+  const cleanUser = String(rawUsername || '')
+    .trim()
+    .replace(/^@+/, '')
+    .replace(/^https?:\/\/(www\.)?tiktok\.com\/@/i, '')
+    .split(/[/?#]/)[0];
+
+  if (!cleanUser) {
+    throw new Error('Vui lòng nhập TikTok Username hợp lệ.');
+  }
+
+  await disconnectTikTok(`Đang chuyển sang kênh @${cleanUser}...`);
+
+  state.tiktokStatus = 'connecting';
+  state.tiktokUsername = cleanUser;
+  state.lastError = '';
+  broadcastStatus();
+
+  const conn = new TikTokLiveConnection(cleanUser, {
+    processInitialData: false,
+    enableExtendedGiftInfo: true,
+    fetchRoomInfoOnConnect: true,
+  });
+  tiktokConnection = conn;
+
+  conn.on(ControlEvent.CONNECTED, (connState) => {
+    if (tiktokConnection !== conn) return;
+    state.tiktokStatus = 'connected';
+    state.roomId = String(connState?.roomId || '');
+    state.lastError = '';
+    addLog({
+      type: 'system',
+      label: 'Kết nối',
+      text: `Đã kết nối phòng LIVE @${cleanUser}${state.roomId ? ` (Room ${state.roomId})` : ''}.`,
+      status: 'info',
+    });
+    broadcastStatus();
+  });
+
+  conn.on(ControlEvent.DISCONNECTED, (ev) => {
+    if (tiktokConnection !== conn) return;
+    state.tiktokStatus = 'disconnected';
+    state.viewerCount = 0;
+    addLog({
+      type: 'system',
+      label: 'Ngắt kết nối',
+      text: `Phòng LIVE @${cleanUser} đã ngắt kết nối${ev?.reason ? ` (${ev.reason})` : ''}.`,
+      status: 'info',
+    });
+    broadcastStatus();
+  });
+
+  conn.on(ControlEvent.ERROR, (err) => {
+    if (tiktokConnection !== conn) return;
+    const msg = err?.info || err?.message || 'Lỗi kết nối TikTok LIVE.';
+    state.lastError = msg;
+    addLog({
+      type: 'system',
+      label: 'Lỗi TikTok',
+      text: msg,
+      status: 'error',
+    });
+    broadcastStatus();
+  });
+
+  conn.on(WebcastEvent.STREAM_END, () => {
+    if (tiktokConnection !== conn) return;
+    void disconnectTikTok(`Phiên LIVE của @${cleanUser} đã kết thúc.`);
+  });
+
+  conn.on(WebcastEvent.ROOM_USER, (data) => {
+    if (tiktokConnection !== conn) return;
+    const count = Number(data?.viewerCount ?? data?.total ?? 0);
+    if (Number.isFinite(count)) {
+      state.viewerCount = count;
+      broadcastStatus();
+    }
+  });
+
+  conn.on(WebcastEvent.CHAT, (data) => {
+    if (!config.enabledEvents.chat) return;
+    const { nickname, uniqueId } = extractUser(data);
+    const rawComment = String(data?.comment || '').trim();
+    if (!rawComment) return;
+
+    const filtered = filterChatText(rawComment, config.bannedWords, config.chatFilterMode);
+    if (!filtered.allowed) {
+      state.stats.filtered += 1;
+      addLog({
+        type: 'chat',
+        user: nickname || uniqueId,
+        text: `Đã chặn bình luận nhạy cảm: "${rawComment.slice(0, 80)}"`,
+        status: 'filtered',
+      });
+      broadcastStatus();
+      return;
+    }
+
+    const spokenText = config.readUsername
+      ? `${nickname || uniqueId} nói: ${filtered.filteredText}`
+      : filtered.filteredText;
+
+    enqueueSpeech({
+      type: 'chat',
+      user: nickname || uniqueId,
+      text: spokenText,
+    });
+  });
+
+  conn.on(WebcastEvent.GIFT, (data) => {
+    if (!config.enabledEvents.gift) return;
+    const { userId, nickname, uniqueId } = extractUser(data);
+    const { giftId, giftName, giftType, repeatCount, repeatEnd } = extractGift(data);
+    const displayUser = nickname || uniqueId;
+    const comboKey = `${userId}:${giftId || giftName}`;
+
+    if (giftType === 1 && !repeatEnd) {
+      const existing = pendingGiftCombos.get(comboKey);
+      if (existing) clearTimeout(existing.timer);
+      const timer = setTimeout(() => {
+        pendingGiftCombos.delete(comboKey);
+        dispatchGiftSpeech({
+          userId,
+          nickname: displayUser,
+          giftId,
+          giftName,
+          repeatCount,
+        });
+      }, 12000);
+      pendingGiftCombos.set(comboKey, { timer, repeatCount });
+      return;
+    }
+
+    const existing = pendingGiftCombos.get(comboKey);
+    if (existing) {
+      clearTimeout(existing.timer);
+      pendingGiftCombos.delete(comboKey);
+    }
+
+    dispatchGiftSpeech({
+      userId,
+      nickname: displayUser,
+      giftId,
+      giftName,
+      repeatCount,
+    });
+  });
+
+  conn.on(WebcastEvent.FOLLOW, (data) => {
+    if (!config.enabledEvents.follow) return;
+    const { userId, nickname, uniqueId } = extractUser(data);
+    const cooldownMs = config.followCooldownMin * 60 * 1000;
+    if (!followCooldown.canTrigger(userId, cooldownMs)) return;
+
+    const displayUser = nickname || uniqueId;
+    enqueueSpeech({
+      type: 'follow',
+      user: displayUser,
+      text: `Cảm ơn ${displayUser} đã theo dõi kênh!`,
+    });
+  });
+
+  conn.on(WebcastEvent.MEMBER, (data) => {
+    if (!config.enabledEvents.member) return;
+    const { userId, nickname, uniqueId } = extractUser(data);
+    const cooldownMs = config.welcomeCooldownMin * 60 * 1000;
+    if (!welcomeCooldown.canTrigger(userId, cooldownMs)) return;
+
+    welcomeBatcher.add(nickname || uniqueId);
+  });
+
+  try {
+    await conn.connect();
+    return getPublicSnapshot();
+  } catch (err) {
+    if (tiktokConnection === conn) {
+      tiktokConnection = null;
+    }
+    state.tiktokStatus = 'error';
+    state.lastError = err?.message || `Không thể kết nối phòng LIVE @${cleanUser}.`;
+    addLog({
+      type: 'system',
+      label: 'Lỗi kết nối',
+      text: state.lastError,
+      status: 'error',
+    });
+    broadcastStatus();
+    throw err;
+  }
+}
+
+function readJsonBody(req, maxBytes = 128 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Dữ liệu gửi lên vượt quá giới hạn cho phép.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve(JSON.parse(text));
+      } catch {
+        reject(new Error('JSON không hợp lệ.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, data, extraHeaders = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+function serveStaticFile(res, urlPathname) {
+  const cleanRel = urlPathname === '/' ? 'index.html' : urlPathname.replace(/^\/+/, '');
+  const resolved = path.resolve(PUBLIC_DIR, cleanRel);
+
+  if (resolved !== PUBLIC_DIR && !resolved.startsWith(PUBLIC_DIR + path.sep)) {
+    sendJson(res, 403, { error: 'Truy cập bị từ chối.' });
+    return;
+  }
+
+  const target = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+    ? resolved
+    : path.resolve(PUBLIC_DIR, 'index.html');
+
+  if (!fs.existsSync(target)) {
+    sendJson(res, 404, { error: 'Không tìm thấy giao diện.' });
+    return;
+  }
+
+  const ext = path.extname(target).toLowerCase();
+  const mimeTypes = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+  };
+
+  res.writeHead(200, {
+    'Content-Type': mimeTypes[ext] || 'application/octet-stream',
+    'Cache-Control': 'no-cache',
+  });
+  fs.createReadStream(target).pipe(res);
+}
+
+function requireAdmin(req, res) {
+  if (authManager.authorizeHeaders(req.headers)) {
+    return true;
+  }
+  sendJson(res, 401, { error: 'Chưa xác thực mật khẩu quản trị (x-admin-password).' });
+  return false;
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = reqUrl.pathname;
+    const method = (req.method || 'GET').toUpperCase();
+
+    // Health check for Railway
+    if (method === 'GET' && pathname === '/api/health') {
+      sendJson(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
+      return;
+    }
+
+    // Auth status & login / first-run setup
+    if (method === 'GET' && pathname === '/api/auth/status') {
+      sendJson(res, 200, {
+        configuredViaEnv: authManager.isConfiguredViaEnv(),
+        needsSetup: authManager.needsFirstRunSetup(),
+        authenticated: authManager.authorizeHeaders(req.headers),
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/setup') {
+      const body = await readJsonBody(req);
+      const result = authManager.claimInitialPassword(body?.password);
+      if (!result.ok) {
+        sendJson(res, 400, { error: result.error });
+        return;
+      }
+      addLog({
+        type: 'system',
+        label: 'Bảo mật',
+        text: 'Đã thiết lập mật khẩu quản trị cho phiên hiện tại.',
+        status: 'info',
+      });
+      sendJson(res, 200, { ok: true, token: result.token });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readJsonBody(req);
+      if (authManager.needsFirstRunSetup()) {
+        sendJson(res, 400, { error: 'Chưa thiết lập mật khẩu quản trị.' });
+        return;
+      }
+      if (!authManager.verifyPassword(body?.password)) {
+        sendJson(res, 401, { error: 'Mật khẩu quản trị không đúng.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, token: authManager.issueToken() });
+      return;
+    }
+
+    // Public read-only state for initial render
+    if (method === 'GET' && pathname === '/api/state') {
+      sendJson(res, 200, {
+        ...getPublicSnapshot(),
+        logs: logs.slice(0, 60),
+      });
+      return;
+    }
+
+    // Server-Sent Events (SSE)
+    if (method === 'GET' && pathname === '/api/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+
+      sseClients.add(res);
+      res.write(
+        `event: snapshot\ndata: ${JSON.stringify({
+          ...getPublicSnapshot(),
+          logs: logs.slice(0, 60),
+        })}\n\n`
+      );
+
+      const heartbeat = setInterval(() => {
+        try {
+          res.write(': keepalive\n\n');
+        } catch {
+          clearInterval(heartbeat);
+          sseClients.delete(res);
+        }
+      }, 20000);
+
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    // External Donate Webhook (protected by x-webhook-secret)
+    if (method === 'POST' && pathname === '/webhook/donate') {
+      const expectedSecret = process.env.WEBHOOK_SECRET || '';
+      if (!hasValidWebhookSecret()) {
+        sendJson(res, 503, { error: 'WEBHOOK_SECRET chưa được cấu hình trên máy chủ.' });
+        return;
+      }
+      const provided = req.headers['x-webhook-secret'];
+      if (!verifyWebhookSecret(provided, expectedSecret)) {
+        sendJson(res, 401, { error: 'Sai x-webhook-secret.' });
+        return;
+      }
+
+      const body = await readJsonBody(req);
+      const donor = String(body?.donor || body?.username || body?.sender || body?.name || 'Mạnh thường quân').trim();
+      const amount = Number(body?.amount ?? body?.value ?? 0);
+      const rawNote = String(body?.message || body?.note || body?.comment || '').trim();
+      const filteredNote = rawNote
+        ? filterChatText(rawNote, config.bannedWords, config.chatFilterMode)
+        : { allowed: true, filteredText: '' };
+
+      const amountText = formatVnd(amount);
+      const noteSentence =
+        filteredNote.allowed && filteredNote.filteredText
+          ? ` với lời nhắn: ${filteredNote.filteredText}`
+          : '';
+
+      const spokenText = `Cảm ơn ${donor} vừa ủng hộ ${amountText}${noteSentence}!`;
+      const enqueued = enqueueSpeech({
+        type: 'donate',
+        user: donor,
+        text: spokenText,
+        meta: { amount, note: filteredNote.filteredText || '' },
+      });
+
+      sendJson(res, 200, { ok: true, queued: Boolean(enqueued), text: spokenText });
+      return;
+    }
+
+    // Protected Admin Endpoints
+    if (method === 'POST' && pathname === '/api/connect') {
+      if (!requireAdmin(req, res)) return;
+      const body = await readJsonBody(req);
+      try {
+        const snapshot = await connectTikTok(body?.username);
+        sendJson(res, 200, { ok: true, state: snapshot });
+      } catch (err) {
+        sendJson(res, 400, { error: err?.message || 'Không thể kết nối phòng LIVE.' });
+      }
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/disconnect') {
+      if (!requireAdmin(req, res)) return;
+      await disconnectTikTok('Người quản trị đã ngắt kết nối TikTok LIVE.');
+      sendJson(res, 200, { ok: true, state: getPublicSnapshot() });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/config') {
+      if (!requireAdmin(req, res)) return;
+      sendJson(res, 200, { ok: true, config });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/config') {
+      if (!requireAdmin(req, res)) return;
+      const body = await readJsonBody(req);
+
+      if (body?.enabledEvents && typeof body.enabledEvents === 'object') {
+        for (const key of ['donate', 'gift', 'chat', 'follow', 'member']) {
+          if (typeof body.enabledEvents[key] === 'boolean') {
+            config.enabledEvents[key] = body.enabledEvents[key];
+          }
+        }
+      }
+      if (body?.chatFilterMode === 'skip' || body?.chatFilterMode === 'mask') {
+        config.chatFilterMode = body.chatFilterMode;
+      }
+      if (body?.maxChatQueue !== undefined) {
+        const limit = Number(body.maxChatQueue);
+        if (Number.isFinite(limit) && limit >= 1 && limit <= 100) {
+          config.maxChatQueue = Math.round(limit);
+          speechQueue.setMaxChatQueue(config.maxChatQueue);
+        }
+      }
+      if (body?.welcomeBatchMs !== undefined) {
+        const ms = Number(body.welcomeBatchMs);
+        if (Number.isFinite(ms) && ms >= 500 && ms <= 15000) {
+          config.welcomeBatchMs = Math.round(ms);
+          welcomeBatcher.setBatchMs(config.welcomeBatchMs);
+        }
+      }
+      if (body?.welcomeCooldownMin !== undefined) {
+        const mins = Number(body.welcomeCooldownMin);
+        if (Number.isFinite(mins) && mins >= 0 && mins <= 120) {
+          config.welcomeCooldownMin = mins;
+        }
+      }
+      if (body?.followCooldownMin !== undefined) {
+        const mins = Number(body.followCooldownMin);
+        if (Number.isFinite(mins) && mins >= 0 && mins <= 120) {
+          config.followCooldownMin = mins;
+        }
+      }
+      if (typeof body?.voiceId === 'string' && body.voiceId.trim()) {
+        config.voiceId = body.voiceId.trim().slice(0, 80);
+      }
+      if (typeof body?.ttsModel === 'string' && body.ttsModel.trim()) {
+        config.ttsModel = body.ttsModel.trim().slice(0, 120);
+      }
+      if (typeof body?.readUsername === 'boolean') {
+        config.readUsername = body.readUsername;
+      }
+      if (Array.isArray(body?.bannedWords)) {
+        config.bannedWords = body.bannedWords
+          .map((w) => String(w || '').trim())
+          .filter(Boolean)
+          .slice(0, 300);
+      }
+
+      addLog({
+        type: 'system',
+        label: 'Cấu hình',
+        text: 'Đã cập nhật cấu hình sự kiện và bộ lọc.',
+        status: 'info',
+      });
+      broadcastStatus();
+      sendJson(res, 200, { ok: true, config });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/gifts') {
+      if (!requireAdmin(req, res)) return;
+      sendJson(res, 200, { ok: true, gifts: giftsDict });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/gifts') {
+      if (!requireAdmin(req, res)) return;
+      const body = await readJsonBody(req);
+      const nextGifts = body?.gifts || body;
+      if (!nextGifts || typeof nextGifts !== 'object') {
+        sendJson(res, 400, { error: 'Dữ liệu từ điển quà không hợp lệ.' });
+        return;
+      }
+
+      const cleanById = {};
+      const cleanByName = {};
+      if (nextGifts.byId && typeof nextGifts.byId === 'object') {
+        for (const [k, v] of Object.entries(nextGifts.byId)) {
+          const key = String(k).trim();
+          const val = String(v || '').trim();
+          if (key && val) cleanById[key] = val;
+        }
+      }
+      if (nextGifts.byName && typeof nextGifts.byName === 'object') {
+        for (const [k, v] of Object.entries(nextGifts.byName)) {
+          const key = String(k).trim();
+          const val = String(v || '').trim();
+          if (key && val) cleanByName[key] = val;
+        }
+      }
+
+      giftsDict = saveGiftsDictionary({ byId: cleanById, byName: cleanByName });
+      addLog({
+        type: 'system',
+        label: 'Từ điển quà',
+        text: `Đã lưu ${Object.keys(giftsDict.byName).length} tên quà và ${Object.keys(giftsDict.byId).length} mã quà.`,
+        status: 'info',
+      });
+      sendJson(res, 200, { ok: true, gifts: giftsDict });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/test') {
+      if (!requireAdmin(req, res)) return;
+      const body = await readJsonBody(req);
+      const type = String(body?.type || 'chat').trim();
+
+      if (type === 'donate') {
+        const donor = String(body?.user || 'Minh Anh').trim();
+        const amount = Number(body?.amount ?? 50000);
+        const note = String(body?.text || 'Chúc streamer buổi tối vui vẻ!').trim();
+        const spokenText = `Cảm ơn ${donor} vừa ủng hộ ${formatVnd(amount)} với lời nhắn: ${note}!`;
+        enqueueSpeech({ type: 'donate', user: donor, text: spokenText, meta: { simulated: true, amount } });
+        sendJson(res, 200, { ok: true, text: spokenText });
+        return;
+      }
+
+      if (type === 'gift') {
+        const user = String(body?.user || 'Hải Đăng').trim();
+        const giftId = body?.giftId ?? 5655;
+        const giftName = String(body?.giftName || 'Rose').trim();
+        const repeatCount = Math.max(1, Number(body?.repeatCount) || 3);
+        const viName = translateGiftName(giftsDict, giftId, giftName);
+        const spokenText = `Cảm ơn ${user} đã tặng ${repeatCount} ${viName}!`;
+        enqueueSpeech({ type: 'gift', user, text: spokenText, meta: { simulated: true, giftId, giftName, repeatCount } });
+        sendJson(res, 200, { ok: true, text: spokenText });
+        return;
+      }
+
+      if (type === 'chat') {
+        const user = String(body?.user || 'Bảo Ngọc').trim();
+        const rawText = String(body?.text || 'Kênh nay nói chuyện cuốn quá mọi người ơi!').trim();
+        const filtered = filterChatText(rawText, config.bannedWords, config.chatFilterMode);
+        if (!filtered.allowed) {
+          state.stats.filtered += 1;
+          addLog({
+            type: 'chat',
+            user,
+            text: `Test lọc thành công (đã chặn): "${rawText}"`,
+            status: 'filtered',
+          });
+          broadcastStatus();
+          sendJson(res, 200, { ok: true, filtered: true });
+          return;
+        }
+        const spokenText = config.readUsername ? `${user} nói: ${filtered.filteredText}` : filtered.filteredText;
+        enqueueSpeech({ type: 'chat', user, text: spokenText, meta: { simulated: true } });
+        sendJson(res, 200, { ok: true, text: spokenText });
+        return;
+      }
+
+      if (type === 'follow') {
+        const user = String(body?.user || 'Quốc Khánh').trim();
+        const spokenText = `Cảm ơn ${user} đã theo dõi kênh!`;
+        enqueueSpeech({ type: 'follow', user, text: spokenText, meta: { simulated: true } });
+        sendJson(res, 200, { ok: true, text: spokenText });
+        return;
+      }
+
+      if (type === 'member') {
+        const names = Array.isArray(body?.names) && body.names.length > 0
+          ? body.names
+          : ['Tuấn Kiệt', 'Thảo Vy', 'Gia Huy'];
+        const spokenText = `Chào mừng ${names.slice(0, -1).join(', ')} và ${names[names.length - 1]} vừa tham gia phòng live!`;
+        enqueueSpeech({ type: 'member', user: names.join(', '), text: spokenText, meta: { simulated: true, count: names.length } });
+        sendJson(res, 200, { ok: true, text: spokenText });
+        return;
+      }
+
+      sendJson(res, 400, { error: 'Loại sự kiện test không hợp lệ.' });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/clear-queue') {
+      if (!requireAdmin(req, res)) return;
+      const cleared = speechQueue.clear();
+      welcomeBatcher.clear();
+      addLog({
+        type: 'system',
+        label: 'Hàng đợi',
+        text: `Đã xóa ${cleared} mục đang chờ trong hàng đợi.`,
+        status: 'info',
+      });
+      broadcastStatus();
+      sendJson(res, 200, { ok: true, cleared });
+      return;
+    }
+
+    if (method === 'GET') {
+      serveStaticFile(res, pathname);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Không tìm thấy đường dẫn.' });
+  } catch (err) {
+    console.error('[http-error]', err);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: err?.message || 'Lỗi máy chủ nội bộ.' });
+    }
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`TikTok LIVE Voice Studio đang chạy tại http://${HOST}:${PORT}`);
+  const initialUsername = String(process.env.TIKTOK_USERNAME || '').trim();
+  if (initialUsername) {
+    connectTikTok(initialUsername).catch((err) => {
+      console.error(`[startup-connect] Không thể kết nối @${initialUsername}:`, err?.message);
+    });
+  }
+});
