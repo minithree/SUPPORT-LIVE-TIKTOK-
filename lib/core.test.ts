@@ -211,18 +211,18 @@ test('VieNeu TTS catalog exposes Vietnamese voices and builds local API requests
 });
 
 test('VieNeu synthesis sends one local-compatible request and returns audio', async () => {
-  let request;
+  let request: ReturnType<typeof buildVieNeuSpeechRequest> | undefined;
   const result = await synthesizeVieNeuSpeech({
     modelId: DEFAULT_TTS_MODEL,
     voiceId: 'Mai Anh',
     text: 'Chào mừng bạn!',
-    requestSpeech: async (body, model) => {
-      request = { body, model };
+    requestSpeech: async (body: ReturnType<typeof buildVieNeuSpeechRequest>) => {
+      request = body;
       return { ok: true, buffer: Buffer.from([1, 2]), status: 200, contentType: 'audio/wav' };
     },
   });
-  assert.equal(request.model, DEFAULT_TTS_MODEL);
-  assert.equal(request.body.voice, 'Mai Anh');
+  assert.equal(request?.model, DEFAULT_TTS_MODEL);
+  assert.equal(request?.voice, 'Mai Anh');
   assert.equal(result.ok, true);
   assert.equal(result.usedVoice, 'Mai Anh');
   assert.deepEqual(result.buffer, Buffer.from([1, 2]));
