@@ -395,7 +395,7 @@
       <div class="summary-cell">
         <span class="summary-label">Luồng dữ liệu SSE</span>
         <span id="stat-sse" class="summary-value status-muted">Đang kết nối...</span>
-        <span id="stat-voice" class="summary-sub">fish-audio/s3-pro:free</span>
+        <span id="stat-voice" class="summary-sub">VieNeu-TTS v3 Turbo · self-host tiếng Việt</span>
       </div>
     </section>
 
@@ -699,9 +699,9 @@
         } else {
           el.statAudio.textContent = 'Sẵn sàng phát loa';
           el.statAudio.className = 'summary-value status-ok';
-          el.statTtsMode.textContent = snap && snap.openRouterConfigured
-            ? (snap.ttsModel || 'fish-audio/s3-pro:free')
-            : 'Web Speech fallback (chưa có OpenRouter key)';
+          el.statTtsMode.textContent = snap?.ttsModel
+            ? 'VieNeu self-host · ' + snap.ttsModel
+            : 'Web Speech fallback';
         }
 
         if (!snap) return;
@@ -721,7 +721,9 @@
 
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
-        el.statVoice.textContent = 'Giọng: ' + (snap.voiceId || 'mặc định');
+        el.statVoice.textContent = snap.ttsModel
+          ? 'Model: ' + snap.ttsModel + ' · Giọng: ' + (snap.voiceId || 'mặc định')
+          : 'Giọng trình duyệt tiếng Việt';
       }
 
       function renderLogs() {

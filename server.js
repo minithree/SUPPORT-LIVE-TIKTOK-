@@ -3,17 +3,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
-import { encodeOpenRouterAudioPayload } from './lib/wav.js';
+import { encodeTtsAudioPayload } from './lib/wav.js';
 import { DEFAULT_BANNED_WORDS, filterChatText, sanitizeForSpeech } from './lib/textFilter.js';
 import {
   CooldownTracker,
   PRIORITY_LABELS,
   PrioritySpeechQueue,
   WelcomeBatcher,
+  formatSpeechForEvent,
   formatVnd,
   translateGiftName,
 } from './lib/priorityQueue.js';
-import { maskSecret, verifyWebhookRequest } from './lib/auth.js';
+import { verifyWebhookRequest } from './lib/auth.js';
 import {
   extractTikTokComment,
   extractTikTokGift,
@@ -22,9 +23,11 @@ import {
 } from './lib/tiktokPayload.js';
 import {
   DEFAULT_TTS_MODEL,
+  DEFAULT_TTS_VOICE,
   VIETNAMESE_TTS_MODELS,
   findVietnameseTtsModel,
-  synthesizeWithModelFallback,
+  isAllowedVietnameseTtsVoice,
+  synthesizeVieNeuSpeech,
 } from './lib/ttsModels.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -96,8 +99,6 @@ function saveGiftsDictionary(dict) {
 
 let giftsDict = loadGiftsDictionary();
 
-let runtimeOpenRouterKey = String(process.env.OPENROUTER_API_KEY || '').trim();
-
 const config = {
   enabledEvents: {
     donate: true,
@@ -112,8 +113,10 @@ const config = {
   welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
   followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
   ttsModel: findVietnameseTtsModel(process.env.TTS_MODEL)?.id || DEFAULT_TTS_MODEL,
-  voiceId: process.env.VOICE_ID || '',
-  autoSwitchOn429: process.env.AUTO_SWITCH_ON_429 !== 'false',
+  voiceId: isAllowedVietnameseTtsVoice(DEFAULT_TTS_MODEL, process.env.VOICE_ID)
+    ? process.env.VOICE_ID.trim()
+    : DEFAULT_TTS_VOICE,
+  ttsEndpoint: String(process.env.TTS_ENDPOINT || 'http://127.0.0.1:8000/v1/audio/speech').trim(),
   readUsername: true,
   bannedWords: process.env.BANNED_WORDS
     ? process.env.BANNED_WORDS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -146,15 +149,10 @@ const state = {
     spoken: 0,
   },
   currentlySpeaking: null,
-  lastAutoSwitch: null,
 };
 
 let tiktokConnection = null;
 let isProcessingQueue = false;
-
-function hasValidOpenRouterKey() {
-  return runtimeOpenRouterKey.length > 10 && !runtimeOpenRouterKey.includes('xxxxxxxx');
-}
 
 function hasValidWebhookSecret() {
   const secret = String(process.env.WEBHOOK_SECRET || '').trim();
@@ -218,13 +216,10 @@ function getPublicSnapshot() {
     queuePreview: speechQueue.snapshot(12),
     currentlySpeaking: state.currentlySpeaking,
     enabledEvents: { ...config.enabledEvents },
-    openRouterConfigured: hasValidOpenRouterKey(),
-    openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
     webhookConfigured: hasValidWebhookSecret(),
     ttsModel: config.ttsModel,
     voiceId: config.voiceId,
-    autoSwitchOn429: config.autoSwitchOn429,
-    lastAutoSwitch: state.lastAutoSwitch,
+    ttsEndpoint: config.ttsEndpoint,
     playerClients: countConnectedPlayers(),
   };
 }
@@ -233,7 +228,7 @@ function enqueueSpeech({ type, user, text, meta = {} }) {
   if (!config.enabledEvents[type]) {
     return null;
   }
-  const cleanText = sanitizeForSpeech(text, 240);
+  const cleanText = sanitizeForSpeech(formatSpeechForEvent(type, text), 240);
   if (!cleanText) return null;
 
   const result = speechQueue.enqueue({
@@ -272,16 +267,15 @@ const welcomeBatcher = new WelcomeBatcher({
   },
 });
 
-async function callOpenRouterSpeechOnce(requestBody) {
+async function callVieNeuSpeechOnce(requestBody) {
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/audio/speech', {
+    const response = await fetch(config.ttsEndpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${runtimeOpenRouterKey}`,
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(120000),
     });
 
     if (!response.ok) {
@@ -289,7 +283,7 @@ async function callOpenRouterSpeechOnce(requestBody) {
       return {
         ok: false,
         status: response.status,
-        error: `OpenRouter TTS HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`,
+        error: `VieNeu TTS HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 240)}` : ''}`,
       };
     }
 
@@ -299,7 +293,7 @@ async function callOpenRouterSpeechOnce(requestBody) {
       return {
         ok: false,
         status: 502,
-        error: 'OpenRouter trả về dữ liệu âm thanh rỗng.',
+        error: 'VieNeu TTS trả về dữ liệu âm thanh rỗng.',
       };
     }
 
@@ -313,29 +307,27 @@ async function callOpenRouterSpeechOnce(requestBody) {
     return {
       ok: false,
       status: 503,
-      error: err?.message || 'Lỗi kết nối OpenRouter TTS.',
+      error: `Không kết nối được VieNeu TTS tại ${config.ttsEndpoint}: ${err?.message || 'lỗi kết nối.'}`,
     };
   }
 }
 
-async function synthesizeOpenRouterAudio(text) {
-  if (!hasValidOpenRouterKey()) {
+async function synthesizeVieNeuAudio(text) {
+  if (!findVietnameseTtsModel(config.ttsModel)) {
     return {
       audioBase64: null,
       wavBase64: null,
       audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
-      errorReason: 'Chưa cấu hình OPENROUTER_API_KEY.',
+      errorReason: `Model VieNeu TTS không hợp lệ: ${config.ttsModel}`,
     };
   }
 
-  const result = await synthesizeWithModelFallback({
+  const result = await synthesizeVieNeuSpeech({
     modelId: config.ttsModel,
     voiceId: config.voiceId,
     text,
-    autoSwitchOn429: config.autoSwitchOn429,
-    maxFallbacks: 5,
-    requestSpeech: (requestBody) => callOpenRouterSpeechOnce(requestBody),
+    requestSpeech: (requestBody) => callVieNeuSpeechOnce(requestBody),
   });
 
   if (!result.ok) {
@@ -344,32 +336,14 @@ async function synthesizeOpenRouterAudio(text) {
       wavBase64: null,
       audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
-      errorReason: result.errorReason || 'Lỗi tổng hợp giọng nói OpenRouter.',
+      errorReason: result.errorReason || 'Lỗi tổng hợp giọng nói VieNeu.',
     };
   }
 
-  if (result.switchedFrom && result.usedModel !== config.ttsModel) {
-    config.ttsModel = result.usedModel;
-    config.voiceId = result.usedVoice || '';
-    state.lastAutoSwitch = {
-      from: result.switchedFrom,
-      to: result.usedModel,
-      reason: result.switchReason || 'HTTP 429',
-      at: new Date().toISOString(),
-    };
-    addLog({
-      type: 'system',
-      label: 'Đổi Model',
-      text: `Model ${result.switchedFrom} gặp lỗi ${state.lastAutoSwitch.reason}, đã tự chuyển sang ${result.usedModel}.`,
-      status: 'info',
-    });
-    broadcastStatus();
-  }
-
-  const encoded = encodeOpenRouterAudioPayload(result.buffer, result.contentType || '');
+  const encoded = encodeTtsAudioPayload(result.buffer, result.contentType || '');
   return {
     ...encoded,
-    ttsMode: 'openrouter',
+    ttsMode: 'vieneu-local',
     errorReason: null,
   };
 }
@@ -391,7 +365,7 @@ async function processSpeechQueue() {
       };
       broadcastStatus();
 
-      const synth = await synthesizeOpenRouterAudio(item.text);
+      const synth = await synthesizeVieNeuAudio(item.text);
       state.stats.spoken += 1;
 
       // Only Link Đọc (`client=player`) receives `audio` packets
@@ -413,7 +387,7 @@ async function processSpeechQueue() {
         'player'
       );
 
-      if (synth.errorReason && hasValidOpenRouterKey()) {
+      if (synth.errorReason) {
         addLog({
           type: 'system',
           label: 'TTS',
@@ -894,8 +868,6 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
-          openRouterConfigured: hasValidOpenRouterKey(),
-          openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
         },
         ttsModels: VIETNAMESE_TTS_MODELS,
       });
@@ -909,7 +881,17 @@ const server = http.createServer(async (req, res) => {
         typeof body.ttsModel !== 'string' ||
         !findVietnameseTtsModel(body.ttsModel)
       )) {
-        sendJson(res, 400, { error: 'Chỉ được chọn model hỗ trợ tiếng Việt, miễn phí hoặc dưới $1/1M ký tự.' });
+        sendJson(res, 400, { error: 'Chỉ được chọn model VieNeu TTS tiếng Việt được hỗ trợ.' });
+        return;
+      }
+      const modelForVoice = typeof body?.ttsModel === 'string'
+        ? body.ttsModel.trim()
+        : config.ttsModel;
+      if (body?.voiceId !== undefined && (
+        typeof body.voiceId !== 'string' ||
+        !isAllowedVietnameseTtsVoice(modelForVoice, body.voiceId)
+      )) {
+        sendJson(res, 400, { error: 'Chỉ được chọn voice VieNeu có trong danh sách hỗ trợ.' });
         return;
       }
 
@@ -949,21 +931,17 @@ const server = http.createServer(async (req, res) => {
           config.followCooldownMin = mins;
         }
       }
-      const prevModel = config.ttsModel;
       if (typeof body?.ttsModel === 'string') {
         config.ttsModel = body.ttsModel.trim();
       }
       if (typeof body?.voiceId === 'string') {
         config.voiceId = body.voiceId.trim().slice(0, 120);
-      } else if (config.ttsModel !== prevModel) {
+      } else if (typeof body?.ttsModel === 'string') {
         const modelSpec = findVietnameseTtsModel(config.ttsModel);
-        config.voiceId = modelSpec ? modelSpec.defaultVoice : '';
+        config.voiceId = modelSpec.defaultVoice;
       }
       if (typeof body?.readUsername === 'boolean') {
         config.readUsername = body.readUsername;
-      }
-      if (typeof body?.autoSwitchOn429 === 'boolean') {
-        config.autoSwitchOn429 = body.autoSwitchOn429;
       }
       if (Array.isArray(body?.bannedWords)) {
         config.bannedWords = body.bannedWords
@@ -971,12 +949,6 @@ const server = http.createServer(async (req, res) => {
           .filter(Boolean)
           .slice(0, 300);
       }
-      if (body?.clearOpenRouterApiKey === true) {
-        runtimeOpenRouterKey = '';
-      } else if (typeof body?.openRouterApiKey === 'string' && body.openRouterApiKey.trim()) {
-        runtimeOpenRouterKey = body.openRouterApiKey.trim().slice(0, 200);
-      }
-
       addLog({
         type: 'system',
         label: 'Cấu hình',
@@ -988,8 +960,6 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
-          openRouterConfigured: hasValidOpenRouterKey(),
-          openRouterKeyMasked: hasValidOpenRouterKey() ? maskSecret(runtimeOpenRouterKey) : '',
         },
         ttsModels: VIETNAMESE_TTS_MODELS,
       });
@@ -1042,18 +1012,19 @@ const server = http.createServer(async (req, res) => {
       const type = String(body?.type || 'chat').trim();
 
       async function respondWithTestSpeech({ type: eventType, user, text, meta = {} }) {
+        const eventText = formatSpeechForEvent(eventType, text);
         if (body?.preview !== true) {
-          enqueueSpeech({ type: eventType, user, text, meta: { ...meta, simulated: true } });
-          sendJson(res, 200, { ok: true, text });
+          enqueueSpeech({ type: eventType, user, text: eventText, meta: { ...meta, simulated: true } });
+          sendJson(res, 200, { ok: true, text: eventText });
           return;
         }
 
-        const cleanText = sanitizeForSpeech(text, 240);
+        const cleanText = sanitizeForSpeech(eventText, 240);
         if (!cleanText) {
           sendJson(res, 400, { error: 'Nội dung test không hợp lệ.' });
           return;
         }
-        const synth = await synthesizeOpenRouterAudio(cleanText);
+        const synth = await synthesizeVieNeuAudio(cleanText);
         addLog({
           type: eventType,
           user,

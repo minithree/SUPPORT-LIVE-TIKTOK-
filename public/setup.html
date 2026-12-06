@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Link Setup · TikTok LIVE Voice Studio</title>
-  <meta name="description" content="Trang cấu hình kênh TikTok LIVE, giọng đọc OpenRouter tiếng Việt, từ cấm, từ điển quà và test sự kiện." />
+  <meta name="description" content="Trang cấu hình kênh TikTok LIVE, giọng đọc VieNeu TTS tiếng Việt, từ cấm, từ điển quà và test sự kiện." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -363,6 +363,7 @@
     }
     .notice-ok { border-color: rgba(16, 185, 129, 0.45); color: #a7f3d0; }
     .notice-err { border-color: rgba(239, 68, 68, 0.45); color: #fecaca; }
+    .notice-info { border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
     .hidden { display: none !important; }
 
     .status-ok { color: var(--accent-emerald); }
@@ -422,7 +423,7 @@
       <div class="summary-cell">
         <span class="summary-label">Hàng đợi & Giọng đọc</span>
         <span id="stat-queue" class="summary-value tabular">0 chờ phát</span>
-        <span id="stat-voice" class="summary-sub">fish-audio/s3-pro:free · Giọng mặc định</span>
+        <span id="stat-voice" class="summary-sub">VieNeu-TTS v3 Turbo · self-host tiếng Việt</span>
       </div>
       <div class="summary-cell">
         <span class="summary-label">Thống kê sự kiện</span>
@@ -454,10 +455,10 @@
           <div id="tiktok-error-box" class="notice notice-err hidden" role="alert"></div>
         </section>
 
-        <!-- 5 Event Toggles, OpenRouter Key, Vietnamese TTS Model & Banned Words -->
+        <!-- Event toggles, local Vietnamese TTS, and banned words -->
         <section class="panel" aria-labelledby="config-heading">
           <div class="panel-header">
-            <h2 id="config-heading" class="panel-title">Tính năng, OpenRouter & Bộ lọc</h2>
+            <h2 id="config-heading" class="panel-title">Tính năng, VieNeu TTS & Bộ lọc</h2>
             <button id="btn-save-config" type="button" class="btn btn-sm btn-primary">Lưu cấu hình</button>
           </div>
 
@@ -519,40 +520,45 @@
           </div>
 
           <div class="field-group">
-            <label class="field-label" for="input-openrouter-key">
-              OpenRouter API Key (<span id="openrouter-status-label">Chưa cấu hình</span>)
-            </label>
-            <div class="input-row">
-              <input id="input-openrouter-key" type="password" class="input mono" placeholder="Nhập sk-or-v1-... để cập nhật (để trống nếu giữ nguyên)" autocomplete="off" />
-              <button id="btn-clear-key" type="button" class="btn btn-sm btn-danger">Xóa key</button>
+            <label class="field-label" for="tts-endpoint-label">VieNeu TTS self-host endpoint</label>
+            <input id="tts-endpoint-label" type="text" class="input mono" value="http://127.0.0.1:8000/v1/audio/speech" readonly />
+            <span class="summary-sub">Đổi endpoint bằng biến TTS_ENDPOINT trong .env nếu VieNeu chạy trên máy/port khác.</span>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-tts-model">Model VieNeu tiếng Việt</label>
+              <select id="select-tts-model" disabled>
+                <option value="" selected>Đang tải model...</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-tts-model">Model ID gửi tới VieNeu</label>
+              <input id="input-tts-model" type="text" class="input mono" value="" readonly />
             </div>
           </div>
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-tts-model">Model OpenRouter (dưới $1/1M ký tự hoặc miễn phí)</label>
-              <select id="select-tts-model">
-                <option value="fish-audio/s3-pro:free">Fish Audio S3 Pro (Hỗ trợ tiếng Việt) · Miễn phí · $0 / 1M ký tự</option>
+              <label class="field-label" for="select-voice-preset">Giọng đọc tiếng Việt</label>
+              <select id="select-voice-preset" disabled>
+                <option value="">Đang tải voice...</option>
               </select>
             </div>
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-tts-model">Mã model đang dùng</label>
-              <input id="input-tts-model" type="text" class="input mono" value="fish-audio/s3-pro:free" placeholder="fish-audio/s3-pro:free" readonly />
+              <label class="field-label" for="input-voice-id">Voice ID</label>
+              <input id="input-voice-id" type="text" class="input mono" value="" readonly disabled />
             </div>
           </div>
 
-          <div class="two-col">
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-voice-preset">Giọng đọc (VOICE_ID)</label>
-              <select id="select-voice-preset">
-                <option value="">Mặc định (Fish Audio S3 Pro)</option>
-                <option value="__custom__">Tự nhập VOICE_ID khác...</option>
-              </select>
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-voice-id">Mã giọng / Reference ID</label>
-              <input id="input-voice-id" type="text" class="input mono" value="" placeholder="Để trống = giọng mặc định" />
-            </div>
+          <div class="notice notice-info">
+            <strong>Chạy VieNeu API cục bộ (không cần API key):</strong><br />
+            Trong thư mục VieNeu-TTS, chạy <code>uv sync</code>, sau đó
+            <code>uv run python -m apps.openai_speech</code>. Dùng
+            <code>uv sync --extra cuda</code> nếu muốn tăng tốc bằng CUDA.
+            Server mặc định lắng nghe ở <code>127.0.0.1:8000</code>.
+            <a href="https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo" target="_blank" rel="noopener noreferrer">Xem hướng dẫn model trên Hugging Face</a>.
+            Các sự kiện follow, quà và người mới được thêm cue <code>[cười]</code>.
           </div>
 
           <div class="two-col">
@@ -578,11 +584,8 @@
               </select>
             </div>
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-auto-switch-429">Tự đổi model khi lỗi 429</label>
-              <select id="select-auto-switch-429">
-                <option value="true">Bật (Tự chuyển model tiếng Việt khác)</option>
-                <option value="false">Tắt (Giữ nguyên model đã chọn)</option>
-              </select>
+              <label class="field-label">Model dự phòng khi lỗi</label>
+              <input type="text" class="input" value="Chưa có model đạt tiêu chí" disabled />
             </div>
           </div>
 
@@ -708,13 +711,6 @@
   <script>
     (function () {
       const FALLBACK_TTS_MODELS = [
-        {
-          id: 'fish-audio/s3-pro:free',
-          label: 'Fish Audio S3 Pro (Hỗ trợ tiếng Việt)',
-          defaultVoice: '',
-          allowCustomVoice: true,
-          voices: [{ value: '', label: 'Mặc định (Fish Audio S3 Pro)' }],
-        },
       ];
 
       const setupState = {
@@ -724,7 +720,6 @@
         gifts: { byId: {}, byName: {} },
         snapshot: null,
         ttsModels: FALLBACK_TTS_MODELS,
-        seenAutoSwitchAt: null,
         previewAudioContext: null,
         previewing: false,
       };
@@ -749,9 +744,7 @@
         toggleGift: document.getElementById('toggle-gift'),
         toggleFollow: document.getElementById('toggle-follow'),
         toggleDonate: document.getElementById('toggle-donate'),
-        openrouterStatusLabel: document.getElementById('openrouter-status-label'),
-        inputOpenrouterKey: document.getElementById('input-openrouter-key'),
-        btnClearKey: document.getElementById('btn-clear-key'),
+        ttsEndpointLabel: document.getElementById('tts-endpoint-label'),
         selectTtsModel: document.getElementById('select-tts-model'),
         inputTtsModel: document.getElementById('input-tts-model'),
         selectVoicePreset: document.getElementById('select-voice-preset'),
@@ -759,7 +752,6 @@
         selectFilterMode: document.getElementById('select-filter-mode'),
         inputMaxChat: document.getElementById('input-max-chat'),
         selectReadUsername: document.getElementById('select-read-username'),
-        selectAutoSwitch429: document.getElementById('select-auto-switch-429'),
         textareaBannedWords: document.getElementById('textarea-banned-words'),
         configFeedback: document.getElementById('config-feedback'),
         inputTestText: document.getElementById('input-test-text'),
@@ -853,7 +845,7 @@
                 source.onended = resolve;
                 source.start(0);
               });
-              return { mode: 'OpenRouter', warning: '' };
+              return { mode: 'VieNeu TTS', warning: '' };
             } catch (error) {
               playbackError = error.message || 'Web Audio không giải mã được âm thanh.';
             }
@@ -873,7 +865,7 @@
             } finally {
               URL.revokeObjectURL(url);
             }
-            return { mode: 'OpenRouter', warning: '' };
+            return { mode: 'VieNeu TTS', warning: '' };
           } catch (error) {
             playbackError = error.message || 'Trình duyệt không phát được âm thanh test.';
           }
@@ -894,21 +886,29 @@
       function populateModelOptions(models) {
         if (Array.isArray(models) && models.length > 0) {
           setupState.ttsModels = models;
+        } else if (Array.isArray(models)) {
+          setupState.ttsModels = [];
         }
         el.selectTtsModel.innerHTML = '';
+        el.selectTtsModel.disabled = setupState.ttsModels.length === 0;
+        if (setupState.ttsModels.length === 0) {
+          const emptyOpt = document.createElement('option');
+          emptyOpt.value = '';
+          emptyOpt.textContent = 'Không tải được model VieNeu TTS';
+          emptyOpt.selected = true;
+          el.selectTtsModel.appendChild(emptyOpt);
+        }
         for (const m of setupState.ttsModels) {
           const opt = document.createElement('option');
           opt.value = m.id;
-          const price = m.pricePerMillionCharsUsd;
-          const priceLabel = price === 0 ? 'Miễn phí · $0 / 1M ký tự' : '$' + price + ' / 1M ký tự';
-          opt.textContent = (m.label || m.id) + ' · ' + priceLabel;
+          opt.textContent = (m.label || m.id) + ' · Self-host, không phí API';
           el.selectTtsModel.appendChild(opt);
         }
       }
 
       function syncModelPresetDropdown(modelId) {
         const spec = findModelSpec(modelId);
-        el.selectTtsModel.value = spec ? spec.id : 'fish-audio/s3-pro:free';
+        el.selectTtsModel.value = spec ? spec.id : '';
       }
 
       function syncVoicePresetDropdown(voiceId) {
@@ -928,8 +928,11 @@
 
         const voiceList = spec && Array.isArray(spec.voices) && spec.voices.length > 0
           ? spec.voices
-          : [{ value: '', label: 'Mặc định (Theo model)' }];
-        const allowCustom = spec ? spec.allowCustomVoice !== false : true;
+          : [{ value: '', label: 'Chưa có voice model đủ điều kiện' }];
+        const allowCustom = Boolean(spec) && spec.allowCustomVoice !== false;
+        el.selectVoicePreset.disabled = !spec;
+        el.inputVoiceId.disabled = !spec;
+        el.inputVoiceId.readOnly = !allowCustom;
 
         for (const v of voiceList) {
           const opt = document.createElement('option');
@@ -945,9 +948,7 @@
           el.selectVoicePreset.appendChild(customOpt);
         }
 
-        el.inputVoiceId.placeholder = spec && spec.defaultVoice
-          ? 'Mặc định: ' + spec.defaultVoice
-          : 'Để trống = giọng mặc định';
+        el.inputVoiceId.placeholder = spec ? 'Chọn một giọng VieNeu' : 'Chưa có model';
 
         syncVoicePresetDropdown(String(currentVoice || '').trim());
       }
@@ -976,8 +977,9 @@
         el.statPlayers.textContent = (snap.playerClients || 0) + ' trình phát';
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         const voiceLabel = snap.voiceId ? snap.voiceId : 'mặc định';
-        const modelLabel = snap.ttsModel || 'fish-audio/s3-pro:free';
-        el.statVoice.textContent = modelLabel + ' · Giọng ' + voiceLabel + (snap.openRouterConfigured ? ' · Key OK' : ' · Chưa có Key');
+        const modelLabel = snap.ttsModel || 'VieNeu TTS';
+        el.statVoice.textContent = modelLabel + ' · Giọng ' + voiceLabel;
+        el.ttsEndpointLabel.value = snap.ttsEndpoint || 'http://127.0.0.1:8000/v1/audio/speech';
 
         const totalEvents =
           (snap.stats?.donate || 0) +
@@ -990,10 +992,6 @@
           'Donate ' + (snap.stats?.donate || 0) +
           ' · Quà ' + (snap.stats?.gift || 0) +
           ' · Chat ' + (snap.stats?.chat || 0);
-
-        el.openrouterStatusLabel.textContent = snap.openRouterConfigured
-          ? 'Đã cấu hình: ' + (snap.openRouterKeyMasked || 'hợp lệ')
-          : 'Chưa cấu hình (đang dùng fallback)';
 
         el.speakingBanner.textContent = snap.currentlySpeaking
           ? 'Đang xử lý: ' + snap.currentlySpeaking.text
@@ -1118,13 +1116,12 @@
             el.toggleFollow.checked = Boolean(cfg.enabledEvents?.follow);
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
-            el.inputTtsModel.value = cfg.ttsModel || 'fish-audio/s3-pro:free';
+            el.inputTtsModel.value = cfg.ttsModel || '';
             syncModelPresetDropdown(el.inputTtsModel.value);
             el.inputVoiceId.value = cfg.voiceId || '';
             renderVoiceOptionsForModel(el.inputTtsModel.value, el.inputVoiceId.value);
             el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
-            el.selectAutoSwitch429.value = cfg.autoSwitchOn429 === false ? 'false' : 'true';
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
               ? cfg.bannedWords.join(', ')
               : '';
@@ -1161,9 +1158,6 @@
         source.addEventListener('snapshot', (ev) => {
           const data = JSON.parse(ev.data);
           setupState.snapshot = data;
-          if (data.lastAutoSwitch?.at) {
-            setupState.seenAutoSwitchAt = data.lastAutoSwitch.at;
-          }
           if (Array.isArray(data.logs)) {
             setupState.logs = data.logs;
             renderLogs();
@@ -1174,18 +1168,6 @@
         source.addEventListener('status', (ev) => {
           const snap = JSON.parse(ev.data);
           setupState.snapshot = snap;
-          if (snap.lastAutoSwitch?.at && snap.lastAutoSwitch.at !== setupState.seenAutoSwitchAt) {
-            setupState.seenAutoSwitchAt = snap.lastAutoSwitch.at;
-            el.inputTtsModel.value = snap.ttsModel || 'fish-audio/s3-pro:free';
-            syncModelPresetDropdown(el.inputTtsModel.value);
-            el.inputVoiceId.value = snap.voiceId || '';
-            renderVoiceOptionsForModel(el.inputTtsModel.value, el.inputVoiceId.value);
-            showNotice(
-              el.configFeedback,
-              'Model ' + snap.lastAutoSwitch.from + ' bị ' + snap.lastAutoSwitch.reason + ', đã tự chuyển sang ' + snap.lastAutoSwitch.to + '.',
-              'ok'
-            );
-          }
           renderSummary();
         });
 
@@ -1260,37 +1242,17 @@
               member: el.toggleMember.checked,
             },
             chatFilterMode: el.selectFilterMode.value,
-            ttsModel: el.inputTtsModel.value.trim() || 'fish-audio/s3-pro:free',
+            ttsModel: el.inputTtsModel.value.trim(),
             voiceId: el.inputVoiceId.value.trim(),
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
-            autoSwitchOn429: el.selectAutoSwitch429.value === 'true',
             bannedWords,
           };
-          const newKey = el.inputOpenrouterKey.value.trim();
-          if (newKey) {
-            payload.openRouterApiKey = newKey;
-          }
           await apiFetch('/api/config', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
-          el.inputOpenrouterKey.value = '';
           showNotice(el.configFeedback, 'Đã lưu cấu hình thành công.', 'ok');
-        } catch (err) {
-          showNotice(el.configFeedback, err.message, 'err');
-        }
-      });
-
-      el.btnClearKey.addEventListener('click', async () => {
-        hideNotice(el.configFeedback);
-        try {
-          await apiFetch('/api/config', {
-            method: 'POST',
-            body: JSON.stringify({ clearOpenRouterApiKey: true }),
-          });
-          el.inputOpenrouterKey.value = '';
-          showNotice(el.configFeedback, 'Đã xóa OpenRouter API Key trên phiên hiện tại.', 'ok');
         } catch (err) {
           showNotice(el.configFeedback, err.message, 'err');
         }

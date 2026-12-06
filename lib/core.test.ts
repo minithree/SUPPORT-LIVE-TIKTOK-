@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWavBuffer, encodeOpenRouterAudioPayload, pcmToWavBase64 } from './wav.js';
+import { buildWavBuffer, encodeTtsAudioPayload, pcmToWavBase64 } from './wav.js';
 import { filterChatText, normalizeForFilter, removeVietnameseTones } from './textFilter.js';
 import {
   CooldownTracker,
   PrioritySpeechQueue,
   WelcomeBatcher,
+  formatSpeechForEvent,
   formatVnd,
   formatWelcomeMessage,
   translateGiftName,
@@ -20,10 +21,11 @@ import {
 import {
   DEFAULT_TTS_MODEL,
   VIETNAMESE_TTS_MODELS,
-  buildOpenRouterSpeechRequest,
-  getVietnameseFallbackModels,
+  buildVieNeuSpeechRequest,
+  findVietnameseTtsModel,
+  isAllowedVietnameseTtsVoice,
   isEligibleVietnameseTtsModel,
-  synthesizeWithModelFallback,
+  synthesizeVieNeuSpeech,
 } from './ttsModels.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
@@ -171,89 +173,66 @@ test('TikTok payload extractors handle both v2 protobuf (content/displayId/gift)
   assert.equal(extractViewerCount({ viewerCount: 120 }), 120);
 });
 
-test('encodeOpenRouterAudioPayload detects MP3, WAV, and wraps raw PCM', () => {
-  const mp3 = encodeOpenRouterAudioPayload(Buffer.from([0x49, 0x44, 0x33, 0x04]), 'audio/mpeg');
+test('encodeTtsAudioPayload detects MP3, WAV, and wraps raw PCM', () => {
+  const mp3 = encodeTtsAudioPayload(Buffer.from([0x49, 0x44, 0x33, 0x04]), 'audio/mpeg');
   assert.equal(mp3.audioMime, 'audio/mpeg');
   assert.equal(mp3.wavBase64, null);
   assert.ok(mp3.audioBase64.length > 0);
 
   const wavBuf = buildWavBuffer(Buffer.from([0x01, 0x02, 0x03, 0x04]));
-  const wav = encodeOpenRouterAudioPayload(wavBuf, 'audio/wav');
+  const wav = encodeTtsAudioPayload(wavBuf, 'audio/wav');
   assert.equal(wav.audioMime, 'audio/wav');
   assert.equal(wav.wavBase64, wav.audioBase64);
 
-  const pcm = encodeOpenRouterAudioPayload(Buffer.from([0x01, 0x02, 0x03, 0x04]), '');
+  const pcm = encodeTtsAudioPayload(Buffer.from([0x01, 0x02, 0x03, 0x04]), '');
   assert.equal(pcm.audioMime, 'audio/wav');
   assert.equal(Buffer.from(pcm.audioBase64, 'base64').toString('ascii', 0, 4), 'RIFF');
 });
 
-test('Vietnamese TTS model catalog excludes unsupported models and builds valid requests', () => {
+test('VieNeu TTS catalog exposes Vietnamese voices and builds local API requests', () => {
   const ids = VIETNAMESE_TTS_MODELS.map((m) => m.id);
-  assert.equal(DEFAULT_TTS_MODEL, 'fish-audio/s3-pro:free');
-  assert.deepEqual(ids, ['fish-audio/s3-pro:free']);
+  assert.equal(DEFAULT_TTS_MODEL, 'vieneu-v3-turbo');
+  assert.deepEqual(ids, [DEFAULT_TTS_MODEL]);
+  assert.equal(findVietnameseTtsModel('fish-audio/s3-pro:free'), null);
   assert.ok(VIETNAMESE_TTS_MODELS.every(isEligibleVietnameseTtsModel));
   assert.ok(VIETNAMESE_TTS_MODELS.every((model) => model.languages.includes('vi')));
-  assert.equal(isEligibleVietnameseTtsModel({ pricePerMillionCharsUsd: 0.99, languages: ['vi'] }), true);
-  assert.equal(isEligibleVietnameseTtsModel({ pricePerMillionCharsUsd: 1, languages: ['vi'] }), false);
-  assert.equal(isEligibleVietnameseTtsModel({ pricePerMillionCharsUsd: null, languages: ['vi'] }), false);
-  assert.equal(isEligibleVietnameseTtsModel({ pricePerMillionCharsUsd: 0, languages: ['en'] }), false);
+  assert.equal(VIETNAMESE_TTS_MODELS[0].voices.length, 23);
+  assert.equal(isAllowedVietnameseTtsVoice(DEFAULT_TTS_MODEL, 'Minh Quân'), true);
+  assert.equal(isAllowedVietnameseTtsVoice(DEFAULT_TTS_MODEL, 'not-a-voice'), false);
 
-  const fishReq = buildOpenRouterSpeechRequest('fish-audio/s3-pro:free', '', 'Xin chào');
-  assert.deepEqual(fishReq, {
-    model: 'fish-audio/s3-pro:free',
+  assert.deepEqual(buildVieNeuSpeechRequest(DEFAULT_TTS_MODEL, '', 'Xin chào'), {
+    model: DEFAULT_TTS_MODEL,
     input: 'Xin chào',
-    response_format: 'mp3',
+    voice: 'Minh Quân',
+    response_format: 'wav',
   });
-  assert.throws(
-    () => buildOpenRouterSpeechRequest('elevenlabs/eleven-v3', '', 'Xin chào'),
-    /không nằm trong danh sách/
-  );
+  assert.throws(() => buildVieNeuSpeechRequest('unknown', '', 'Xin chào'), /không được hỗ trợ/);
+  assert.throws(() => buildVieNeuSpeechRequest(DEFAULT_TTS_MODEL, 'unknown', 'Xin chào'), /Voice VieNeu không hợp lệ/);
 });
 
-test('TTS retries never switch to models outside the affordable catalog', async () => {
-  assert.deepEqual(getVietnameseFallbackModels('fish-audio/s3-pro:free', 4), []);
-  const calls: string[] = [];
-  const res = await synthesizeWithModelFallback({
-    modelId: 'fish-audio/s3-pro:free',
-    voiceId: '',
-    text: 'Cảm ơn bạn đã tặng quà!',
-    autoSwitchOn429: true,
-    requestSpeech: async (body: { model: string }) => {
-      calls.push(body.model);
-      return { ok: false, status: 429, error: 'Rate limit exceeded' };
+test('VieNeu synthesis sends one local-compatible request and returns audio', async () => {
+  let request;
+  const result = await synthesizeVieNeuSpeech({
+    modelId: DEFAULT_TTS_MODEL,
+    voiceId: 'Mai Anh',
+    text: 'Chào mừng bạn!',
+    requestSpeech: async (body, model) => {
+      request = { body, model };
+      return { ok: true, buffer: Buffer.from([1, 2]), status: 200, contentType: 'audio/wav' };
     },
   });
+  assert.equal(request.model, DEFAULT_TTS_MODEL);
+  assert.equal(request.body.voice, 'Mai Anh');
+  assert.equal(result.ok, true);
+  assert.equal(result.usedVoice, 'Mai Anh');
+  assert.deepEqual(result.buffer, Buffer.from([1, 2]));
+});
 
-  assert.equal(res.ok, false);
-  assert.deepEqual(calls, ['fish-audio/s3-pro:free']);
-
-  // Disabling fallback also leaves the primary model as the only request.
-  const disabledCalls: string[] = [];
-  const disabledRes = await synthesizeWithModelFallback({
-    modelId: 'fish-audio/s3-pro:free',
-    voiceId: '',
-    text: 'Test',
-    autoSwitchOn429: false,
-    requestSpeech: async (body: { model: string }) => {
-      disabledCalls.push(body.model);
-      return { ok: false, status: 429, error: 'Rate limit exceeded' };
-    },
-  });
-  assert.equal(disabledRes.ok, false);
-  assert.equal(disabledCalls.length, 1);
-
-  // Case 3: HTTP 401 fails immediately without retrying other models
-  const authCalls: string[] = [];
-  const authRes = await synthesizeWithModelFallback({
-    modelId: 'fish-audio/s3-pro:free',
-    voiceId: '',
-    text: 'Test',
-    autoSwitchOn429: true,
-    requestSpeech: async (body: { model: string }) => {
-      authCalls.push(body.model);
-      return { ok: false, status: 401, error: 'Invalid API key' };
-    },
-  });
-  assert.equal(authRes.ok, false);
-  assert.equal(authCalls.length, 1);
+test('event emotion cues are limited to gifts, follows, and new members', () => {
+  assert.equal(formatSpeechForEvent('gift', 'Cảm ơn đã tặng quà!'), 'Cảm ơn đã tặng quà! [cười]');
+  assert.equal(formatSpeechForEvent('follow', 'Cảm ơn đã follow!'), 'Cảm ơn đã follow! [cười]');
+  assert.equal(formatSpeechForEvent('member', 'Chào mừng vào phòng!'), 'Chào mừng vào phòng! [cười]');
+  assert.equal(formatSpeechForEvent('chat', 'Xin chào'), 'Xin chào');
+  assert.equal(formatSpeechForEvent('donate', 'Cảm ơn đã donate'), 'Cảm ơn đã donate');
+  assert.equal(formatSpeechForEvent('gift', 'Đã có [cười] rồi'), 'Đã có [cười] rồi');
 });
