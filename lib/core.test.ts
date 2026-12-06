@@ -11,6 +11,12 @@ import {
   translateGiftName,
 } from './priorityQueue.js';
 import { maskSecret, verifyWebhookRequest } from './auth.js';
+import {
+  extractTikTokComment,
+  extractTikTokGift,
+  extractTikTokUser,
+  extractViewerCount,
+} from './tiktokPayload.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -112,4 +118,47 @@ test('Webhook verification accepts when WEBHOOK_SECRET is empty and enforces mat
 
   assert.equal(maskSecret('sk-or-v1-abcdef1234567890'), 'sk-or-...7890');
   assert.equal(maskSecret(''), '');
+});
+
+test('TikTok payload extractors handle both v2 protobuf (content/displayId/gift) and v1 legacy fields', () => {
+  const v2Chat = {
+    content: 'Xin chào mọi người!',
+    user: { id: '712345', displayId: 'minh_anh', nickname: 'Minh Anh' },
+  };
+  assert.equal(extractTikTokComment(v2Chat), 'Xin chào mọi người!');
+  assert.deepEqual(extractTikTokUser(v2Chat), {
+    uniqueId: 'minh_anh',
+    nickname: 'Minh Anh',
+    userId: '712345',
+  });
+
+  const v1Chat = {
+    comment: 'Bình luận v1',
+    uniqueId: 'user_v1',
+    nickname: 'Bạn V1',
+    userId: '9988',
+  };
+  assert.equal(extractTikTokComment(v1Chat), 'Bình luận v1');
+  assert.deepEqual(extractTikTokUser(v1Chat), {
+    uniqueId: 'user_v1',
+    nickname: 'Bạn V1',
+    userId: '9988',
+  });
+
+  const v2Gift = {
+    giftId: '5655',
+    repeatCount: 5,
+    repeatEnd: 1,
+    gift: { id: '5655', name: 'Rose', type: 1 },
+  };
+  assert.deepEqual(extractTikTokGift(v2Gift), {
+    giftId: '5655',
+    giftName: 'Rose',
+    giftType: 1,
+    repeatCount: 5,
+    repeatEnd: true,
+  });
+
+  assert.equal(extractViewerCount({ total: '245' }), 245);
+  assert.equal(extractViewerCount({ viewerCount: 120 }), 120);
 });

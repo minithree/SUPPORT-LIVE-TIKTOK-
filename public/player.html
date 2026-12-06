@@ -452,6 +452,7 @@
         audioCtx: null,
         gainNode: null,
         currentSource: null,
+        currentUtter: null,
         isPlaying: false,
         hasSpokenOnce: false,
         queue: [],
@@ -627,14 +628,27 @@
               const utter = new SpeechSynthesisUtterance(text);
               utter.lang = 'vi-VN';
               utter.volume = getEffectiveGain();
+              const voices = typeof window.speechSynthesis.getVoices === 'function'
+                ? window.speechSynthesis.getVoices()
+                : [];
+              const viVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('vi'));
+              if (viVoice) utter.voice = viVoice;
+              playerState.currentUtter = utter;
               let done = false;
-              const finish = () => { if (!done) { done = true; resolve(); } };
+              const finish = () => {
+                if (!done) {
+                  done = true;
+                  if (playerState.currentUtter === utter) playerState.currentUtter = null;
+                  resolve();
+                }
+              };
               utter.onend = finish;
               utter.onerror = finish;
               playerState.currentSource = {
                 stop: () => { window.speechSynthesis.cancel(); finish(); },
               };
               window.speechSynthesis.speak(utter);
+              try { window.speechSynthesis.resume(); } catch {}
               setTimeout(finish, 9000);
               return;
             } catch {}

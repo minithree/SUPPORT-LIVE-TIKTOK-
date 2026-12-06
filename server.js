@@ -14,6 +14,12 @@ import {
   translateGiftName,
 } from './lib/priorityQueue.js';
 import { maskSecret, verifyWebhookRequest } from './lib/auth.js';
+import {
+  extractTikTokComment,
+  extractTikTokGift,
+  extractTikTokUser,
+  extractViewerCount,
+} from './lib/tiktokPayload.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -364,34 +370,7 @@ async function processSpeechQueue() {
   }
 }
 
-function extractUser(data) {
-  const uniqueId = String(
-    data?.user?.uniqueId || data?.uniqueId || data?.user?.displayId || 'khách'
-  ).trim();
-  const nickname = String(
-    data?.user?.nickname || data?.nickname || uniqueId || 'khách'
-  ).trim();
-  const userId = String(
-    data?.user?.userId || data?.userId || uniqueId || nickname
-  ).trim();
-  return { uniqueId, nickname, userId };
-}
-
-function extractGift(data) {
-  const giftId = data?.giftId ?? data?.giftDetails?.giftId ?? data?.extendedGiftInfo?.id ?? null;
-  const giftName = String(
-    data?.giftDetails?.giftName ||
-      data?.extendedGiftInfo?.name ||
-      data?.giftName ||
-      'Gift'
-  ).trim();
-  const giftType = Number(
-    data?.giftDetails?.giftType ?? data?.extendedGiftInfo?.type ?? data?.giftType ?? 0
-  );
-  const repeatCount = Math.max(1, Number(data?.repeatCount) || 1);
-  const repeatEnd = Boolean(data?.repeatEnd);
-  return { giftId, giftName, giftType, repeatCount, repeatEnd };
-}
+// Payload extractors imported from ./lib/tiktokPayload.js
 
 function dispatchGiftSpeech({ userId, nickname, giftId, giftName, repeatCount }) {
   if (!config.enabledEvents.gift) return;
@@ -517,17 +496,14 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.ROOM_USER, (data) => {
     if (tiktokConnection !== conn) return;
-    const count = Number(data?.viewerCount ?? data?.total ?? 0);
-    if (Number.isFinite(count)) {
-      state.viewerCount = count;
-      broadcastStatus();
-    }
+    state.viewerCount = extractViewerCount(data);
+    broadcastStatus();
   });
 
   conn.on(WebcastEvent.CHAT, (data) => {
     if (!config.enabledEvents.chat) return;
-    const { nickname, uniqueId } = extractUser(data);
-    const rawComment = String(data?.comment || '').trim();
+    const { nickname, uniqueId } = extractTikTokUser(data);
+    const rawComment = extractTikTokComment(data);
     if (!rawComment) return;
 
     const filtered = filterChatText(rawComment, config.bannedWords, config.chatFilterMode);
@@ -556,8 +532,8 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.GIFT, (data) => {
     if (!config.enabledEvents.gift) return;
-    const { userId, nickname, uniqueId } = extractUser(data);
-    const { giftId, giftName, giftType, repeatCount, repeatEnd } = extractGift(data);
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
+    const { giftId, giftName, giftType, repeatCount, repeatEnd } = extractTikTokGift(data);
     const displayUser = nickname || uniqueId;
     const comboKey = `${userId}:${giftId || giftName}`;
 
@@ -595,7 +571,7 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.FOLLOW, (data) => {
     if (!config.enabledEvents.follow) return;
-    const { userId, nickname, uniqueId } = extractUser(data);
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const cooldownMs = config.followCooldownMin * 60 * 1000;
     if (!followCooldown.canTrigger(userId, cooldownMs)) return;
 
@@ -609,7 +585,7 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.MEMBER, (data) => {
     if (!config.enabledEvents.member) return;
-    const { userId, nickname, uniqueId } = extractUser(data);
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const cooldownMs = config.welcomeCooldownMin * 60 * 1000;
     if (!welcomeCooldown.canTrigger(userId, cooldownMs)) return;
 
