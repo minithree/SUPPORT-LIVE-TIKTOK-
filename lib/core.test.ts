@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildWavBuffer, pcmToWavBase64 } from './wav.js';
+import { buildWavBuffer, encodeOpenRouterAudioPayload, pcmToWavBase64 } from './wav.js';
 import { filterChatText, normalizeForFilter, removeVietnameseTones } from './textFilter.js';
 import {
   CooldownTracker,
@@ -161,4 +161,20 @@ test('TikTok payload extractors handle both v2 protobuf (content/displayId/gift)
 
   assert.equal(extractViewerCount({ total: '245' }), 245);
   assert.equal(extractViewerCount({ viewerCount: 120 }), 120);
+});
+
+test('encodeOpenRouterAudioPayload detects MP3, WAV, and wraps raw PCM', () => {
+  const mp3 = encodeOpenRouterAudioPayload(Buffer.from([0x49, 0x44, 0x33, 0x04]), 'audio/mpeg');
+  assert.equal(mp3.audioMime, 'audio/mpeg');
+  assert.equal(mp3.wavBase64, null);
+  assert.ok(mp3.audioBase64.length > 0);
+
+  const wavBuf = buildWavBuffer(Buffer.from([0x01, 0x02, 0x03, 0x04]));
+  const wav = encodeOpenRouterAudioPayload(wavBuf, 'audio/wav');
+  assert.equal(wav.audioMime, 'audio/wav');
+  assert.equal(wav.wavBase64, wav.audioBase64);
+
+  const pcm = encodeOpenRouterAudioPayload(Buffer.from([0x01, 0x02, 0x03, 0x04]), '');
+  assert.equal(pcm.audioMime, 'audio/wav');
+  assert.equal(Buffer.from(pcm.audioBase64, 'base64').toString('ascii', 0, 4), 'RIFF');
 });

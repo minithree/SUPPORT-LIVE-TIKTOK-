@@ -395,7 +395,7 @@
       <div class="summary-cell">
         <span class="summary-label">Luồng dữ liệu SSE</span>
         <span id="stat-sse" class="summary-value status-muted">Đang kết nối...</span>
-        <span id="stat-voice" class="summary-sub">Giọng: nadine</span>
+        <span id="stat-voice" class="summary-sub">fish-audio/s3-pro:free</span>
       </div>
     </section>
 
@@ -581,9 +581,9 @@
         return bytes.buffer;
       }
 
-      function playWav(wavBase64) {
+      function playAudioBuffer(base64Data, mimeType = 'audio/wav') {
         return new Promise((resolve) => {
-          const buf = base64ToArrayBuffer(wavBase64);
+          const buf = base64ToArrayBuffer(base64Data);
           if (playerState.audioCtx && playerState.gainNode) {
             playerState.audioCtx.decodeAudioData(
               buf.slice(0),
@@ -599,7 +599,7 @@
                 src.start(0);
               },
               () => {
-                const blob = new Blob([buf], { type: 'audio/wav' });
+                const blob = new Blob([buf], { type: mimeType || 'audio/wav' });
                 const url = URL.createObjectURL(blob);
                 const audio = new Audio(url);
                 audio.volume = getEffectiveGain();
@@ -669,8 +669,9 @@
               (item.label || item.type) + (item.user ? ' · ' + item.user : '');
             el.nowText.textContent = item.text;
 
-            if (item.wavBase64) {
-              await playWav(item.wavBase64);
+            const audioData = item.audioBase64 || item.wavBase64;
+            if (audioData) {
+              await playAudioBuffer(audioData, item.audioMime || 'audio/wav');
             } else {
               await playFallbackSpeech(item.text);
             }
@@ -699,7 +700,7 @@
           el.statAudio.textContent = 'Sẵn sàng phát loa';
           el.statAudio.className = 'summary-value status-ok';
           el.statTtsMode.textContent = snap && snap.openRouterConfigured
-            ? 'OpenRouter HeyGen PCM -> WAV'
+            ? (snap.ttsModel || 'fish-audio/s3-pro:free')
             : 'Web Speech fallback (chưa có OpenRouter key)';
         }
 
@@ -720,7 +721,7 @@
 
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
-        el.statVoice.textContent = 'Giọng: ' + (snap.voiceId || 'nadine');
+        el.statVoice.textContent = 'Giọng: ' + (snap.voiceId || 'mặc định');
       }
 
       function renderLogs() {

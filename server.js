@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
-import { pcmToWavBase64 } from './lib/wav.js';
+import { encodeOpenRouterAudioPayload } from './lib/wav.js';
 import { DEFAULT_BANNED_WORDS, filterChatText, sanitizeForSpeech } from './lib/textFilter.js';
 import {
   CooldownTracker,
@@ -105,8 +105,8 @@ const config = {
   welcomeBatchMs: Math.max(500, Number(process.env.WELCOME_BATCH_MS) || 3000),
   welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
   followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
-  ttsModel: process.env.TTS_MODEL || 'heygen/heygen-voice-1-turbo:free',
-  voiceId: process.env.VOICE_ID || 'nadine',
+  ttsModel: process.env.TTS_MODEL || 'fish-audio/s3-pro:free',
+  voiceId: process.env.VOICE_ID || '',
   readUsername: true,
   bannedWords: process.env.BANNED_WORDS
     ? process.env.BANNED_WORDS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -262,13 +262,30 @@ const welcomeBatcher = new WelcomeBatcher({
   },
 });
 
-async function synthesizeOpenRouterWav(text) {
+async function synthesizeOpenRouterAudio(text) {
   if (!hasValidOpenRouterKey()) {
     return {
+      audioBase64: null,
       wavBase64: null,
+      audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
       errorReason: 'Chưa cấu hình OPENROUTER_API_KEY.',
     };
+  }
+
+  const modelId = config.ttsModel || 'fish-audio/s3-pro:free';
+  const isHeyGen = modelId.toLowerCase().startsWith('heygen/');
+  const requestBody = {
+    model: modelId,
+    input: text,
+    response_format: isHeyGen ? 'pcm' : 'mp3',
+  };
+
+  const trimmedVoice = String(config.voiceId || '').trim();
+  if (isHeyGen) {
+    requestBody.voice = trimmedVoice || 'nadine';
+  } else if (trimmedVoice && trimmedVoice.toLowerCase() !== 'default') {
+    requestBody.voice = trimmedVoice;
   }
 
   try {
@@ -278,39 +295,47 @@ async function synthesizeOpenRouterWav(text) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${runtimeOpenRouterKey}`,
       },
-      body: JSON.stringify({
-        model: config.ttsModel,
-        input: text,
-        voice: config.voiceId,
-        response_format: 'pcm',
-      }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(20000),
     });
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
       return {
+        audioBase64: null,
         wavBase64: null,
+        audioMime: 'audio/wav',
         ttsMode: 'browser-fallback',
         errorReason: `OpenRouter TTS HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`,
       };
     }
 
     const arrayBuf = await response.arrayBuffer();
-    const pcmBuffer = Buffer.from(arrayBuf);
-    if (pcmBuffer.length === 0) {
+    const audioBuffer = Buffer.from(arrayBuf);
+    if (audioBuffer.length === 0) {
       return {
+        audioBase64: null,
         wavBase64: null,
+        audioMime: 'audio/wav',
         ttsMode: 'browser-fallback',
         errorReason: 'OpenRouter trả về dữ liệu âm thanh rỗng.',
       };
     }
 
-    const wavBase64 = pcmToWavBase64(pcmBuffer, 44100, 1, 16);
-    return { wavBase64, ttsMode: 'openrouter', errorReason: null };
+    const encoded = encodeOpenRouterAudioPayload(
+      audioBuffer,
+      response.headers.get('content-type') || ''
+    );
+    return {
+      ...encoded,
+      ttsMode: 'openrouter',
+      errorReason: null,
+    };
   } catch (err) {
     return {
+      audioBase64: null,
       wavBase64: null,
+      audioMime: 'audio/wav',
       ttsMode: 'browser-fallback',
       errorReason: err?.message || 'Lỗi kết nối OpenRouter TTS.',
     };
@@ -334,10 +359,10 @@ async function processSpeechQueue() {
       };
       broadcastStatus();
 
-      const synth = await synthesizeOpenRouterWav(item.text);
+      const synth = await synthesizeOpenRouterAudio(item.text);
       state.stats.spoken += 1;
 
-      // Only Link Đọc (`client=player`) receives `audio` WAV events
+      // Only Link Đọc (`client=player`) receives `audio` packets
       broadcastSse(
         'audio',
         {
@@ -346,6 +371,8 @@ async function processSpeechQueue() {
           label: PRIORITY_LABELS[item.type] || item.type,
           user: item.user,
           text: item.text,
+          audioBase64: synth.audioBase64,
+          audioMime: synth.audioMime,
           wavBase64: synth.wavBase64,
           ttsMode: synth.ttsMode,
           errorReason: synth.errorReason,
@@ -881,8 +908,8 @@ const server = http.createServer(async (req, res) => {
           config.followCooldownMin = mins;
         }
       }
-      if (typeof body?.voiceId === 'string' && body.voiceId.trim()) {
-        config.voiceId = body.voiceId.trim().slice(0, 80);
+      if (typeof body?.voiceId === 'string') {
+        config.voiceId = body.voiceId.trim().slice(0, 120);
       }
       if (typeof body?.ttsModel === 'string' && body.ttsModel.trim()) {
         config.ttsModel = body.ttsModel.trim().slice(0, 120);

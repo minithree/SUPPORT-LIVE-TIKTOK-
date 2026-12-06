@@ -422,7 +422,7 @@
       <div class="summary-cell">
         <span class="summary-label">Hàng đợi & Giọng đọc</span>
         <span id="stat-queue" class="summary-value tabular">0 chờ phát</span>
-        <span id="stat-voice" class="summary-sub">Giọng: nadine · OpenRouter</span>
+        <span id="stat-voice" class="summary-sub">fish-audio/s3-pro:free · Giọng mặc định</span>
       </div>
       <div class="summary-cell">
         <span class="summary-label">Thống kê sự kiện</span>
@@ -530,20 +530,36 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-voice-preset">Giọng đọc HeyGen (VOICE_ID)</label>
+              <label class="field-label" for="select-tts-model">Model OpenRouter TTS</label>
+              <select id="select-tts-model">
+                <option value="fish-audio/s3-pro:free">fish-audio/s3-pro:free (Mặc định)</option>
+                <option value="heygen/heygen-voice-1-turbo:free">heygen/heygen-voice-1-turbo:free</option>
+                <option value="__custom__">Tự nhập model khác...</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-tts-model">Mã model đang dùng</label>
+              <input id="input-tts-model" type="text" class="input mono" value="fish-audio/s3-pro:free" placeholder="fish-audio/s3-pro:free" />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-voice-preset">Giọng đọc (VOICE_ID)</label>
               <select id="select-voice-preset">
-                <option value="nadine">nadine (Mặc định)</option>
-                <option value="celeste">celeste</option>
-                <option value="emma">emma</option>
-                <option value="aria">aria</option>
-                <option value="lucas">lucas</option>
-                <option value="adam">adam</option>
+                <option value="">Mặc định (Fish Audio S3 Pro)</option>
+                <option value="nadine">nadine (HeyGen)</option>
+                <option value="celeste">celeste (HeyGen)</option>
+                <option value="emma">emma (HeyGen)</option>
+                <option value="aria">aria (HeyGen)</option>
+                <option value="lucas">lucas (HeyGen)</option>
+                <option value="adam">adam (HeyGen)</option>
                 <option value="__custom__">Tự nhập VOICE_ID khác...</option>
               </select>
             </div>
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-voice-id">Mã giọng đang chọn</label>
-              <input id="input-voice-id" type="text" class="input mono" value="nadine" placeholder="nadine" />
+              <label class="field-label" for="input-voice-id">Mã giọng / Reference ID</label>
+              <input id="input-voice-id" type="text" class="input mono" value="" placeholder="Để trống = giọng mặc định" />
             </div>
           </div>
 
@@ -690,7 +706,8 @@
 
   <script>
     (function () {
-      const PRESET_VOICES = ['nadine', 'celeste', 'emma', 'aria', 'lucas', 'adam'];
+      const PRESET_MODELS = ['fish-audio/s3-pro:free', 'heygen/heygen-voice-1-turbo:free'];
+      const PRESET_VOICES = ['', 'nadine', 'celeste', 'emma', 'aria', 'lucas', 'adam'];
 
       const setupState = {
         logs: [],
@@ -723,6 +740,8 @@
         openrouterStatusLabel: document.getElementById('openrouter-status-label'),
         inputOpenrouterKey: document.getElementById('input-openrouter-key'),
         btnClearKey: document.getElementById('btn-clear-key'),
+        selectTtsModel: document.getElementById('select-tts-model'),
+        inputTtsModel: document.getElementById('input-tts-model'),
         selectVoicePreset: document.getElementById('select-voice-preset'),
         inputVoiceId: document.getElementById('input-voice-id'),
         selectFilterMode: document.getElementById('select-filter-mode'),
@@ -771,6 +790,14 @@
         return data;
       }
 
+      function syncModelPresetDropdown(modelId) {
+        if (PRESET_MODELS.includes(modelId)) {
+          el.selectTtsModel.value = modelId;
+        } else {
+          el.selectTtsModel.value = '__custom__';
+        }
+      }
+
       function syncVoicePresetDropdown(voiceId) {
         if (PRESET_VOICES.includes(voiceId)) {
           el.selectVoicePreset.value = voiceId;
@@ -802,7 +829,9 @@
 
         el.statPlayers.textContent = (snap.playerClients || 0) + ' trình phát';
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
-        el.statVoice.textContent = 'Giọng: ' + (snap.voiceId || 'nadine') + (snap.openRouterConfigured ? ' · OpenRouter OK' : ' · Chưa có API Key');
+        const voiceLabel = snap.voiceId ? snap.voiceId : 'mặc định';
+        const modelLabel = snap.ttsModel || 'fish-audio/s3-pro:free';
+        el.statVoice.textContent = modelLabel + ' · Giọng ' + voiceLabel + (snap.openRouterConfigured ? ' · Key OK' : ' · Chưa có Key');
 
         const totalEvents =
           (snap.stats?.donate || 0) +
@@ -940,7 +969,9 @@
             el.toggleFollow.checked = Boolean(cfg.enabledEvents?.follow);
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
-            el.inputVoiceId.value = cfg.voiceId || 'nadine';
+            el.inputTtsModel.value = cfg.ttsModel || 'fish-audio/s3-pro:free';
+            syncModelPresetDropdown(el.inputTtsModel.value);
+            el.inputVoiceId.value = cfg.voiceId || '';
             syncVoicePresetDropdown(el.inputVoiceId.value);
             el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
@@ -1000,6 +1031,20 @@
         });
       }
 
+      el.selectTtsModel.addEventListener('change', () => {
+        if (el.selectTtsModel.value !== '__custom__') {
+          el.inputTtsModel.value = el.selectTtsModel.value;
+          if (el.selectTtsModel.value === 'fish-audio/s3-pro:free' && ['nadine', 'celeste', 'emma', 'aria', 'lucas', 'adam'].includes(el.inputVoiceId.value.trim())) {
+            el.inputVoiceId.value = '';
+            syncVoicePresetDropdown('');
+          }
+        }
+      });
+
+      el.inputTtsModel.addEventListener('input', () => {
+        syncModelPresetDropdown(el.inputTtsModel.value.trim());
+      });
+
       el.selectVoicePreset.addEventListener('change', () => {
         if (el.selectVoicePreset.value !== '__custom__') {
           el.inputVoiceId.value = el.selectVoicePreset.value;
@@ -1055,7 +1100,8 @@
               member: el.toggleMember.checked,
             },
             chatFilterMode: el.selectFilterMode.value,
-            voiceId: el.inputVoiceId.value.trim() || 'nadine',
+            ttsModel: el.inputTtsModel.value.trim() || 'fish-audio/s3-pro:free',
+            voiceId: el.inputVoiceId.value.trim(),
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
             bannedWords,
