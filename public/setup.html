@@ -788,7 +788,19 @@
         if (options.body && !headers.has('Content-Type')) {
           headers.set('Content-Type', 'application/json');
         }
-        const res = await fetch(url, { ...options, headers });
+        let res;
+        try {
+          res = await fetch(url, {
+            ...options,
+            headers,
+            signal: options.signal || AbortSignal.timeout(30000),
+          });
+        } catch (err) {
+          if (err?.name === 'TimeoutError') {
+            throw new Error(`Yêu cầu tới ${url} đã hết thời gian chờ.`);
+          }
+          throw new Error(`Không thể kết nối tới máy chủ (${url}). Kiểm tra Railway, mạng và trạng thái dịch vụ.`);
+        }
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.error || ('HTTP ' + res.status));

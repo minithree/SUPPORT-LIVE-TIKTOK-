@@ -757,7 +757,12 @@ const server = http.createServer(async (req, res) => {
 
     // Health check for Railway
     if (method === 'GET' && pathname === '/api/health') {
-      sendJson(res, 200, { ok: true, uptime: Math.round(process.uptime()) });
+      sendJson(res, 200, {
+        ok: true,
+        uptime: Math.round(process.uptime()),
+        tiktokStatus: state.tiktokStatus,
+        ttsConfigured: Boolean(config.ttsEndpoint),
+      });
       return;
     }
 
