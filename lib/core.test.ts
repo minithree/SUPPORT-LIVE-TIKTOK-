@@ -17,6 +17,13 @@ import {
   extractTikTokUser,
   extractViewerCount,
 } from './tiktokPayload.js';
+import {
+  DEFAULT_TTS_MODEL,
+  VIETNAMESE_TTS_MODELS,
+  buildOpenRouterSpeechRequest,
+  getVietnameseFallbackModels,
+  synthesizeWithModelFallback,
+} from './ttsModels.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -177,4 +184,116 @@ test('encodeOpenRouterAudioPayload detects MP3, WAV, and wraps raw PCM', () => {
   const pcm = encodeOpenRouterAudioPayload(Buffer.from([0x01, 0x02, 0x03, 0x04]), '');
   assert.equal(pcm.audioMime, 'audio/wav');
   assert.equal(Buffer.from(pcm.audioBase64, 'base64').toString('ascii', 0, 4), 'RIFF');
+});
+
+test('Vietnamese TTS model catalog excludes unsupported models and builds valid requests', () => {
+  const ids = VIETNAMESE_TTS_MODELS.map((m) => m.id);
+  assert.equal(DEFAULT_TTS_MODEL, 'fish-audio/s3-pro:free');
+  assert.ok(ids.includes('fish-audio/s3-pro:free'));
+  assert.ok(ids.includes('microsoft/mai-voice-2.1-flash'));
+  assert.ok(ids.includes('google/gemini-2.5-flash-tts'));
+  assert.ok(ids.includes('elevenlabs/eleven-flash-v2.5'));
+  assert.ok(ids.includes('minimax/speech-2.8-turbo'));
+
+  for (const banned of [
+    'heygen/heygen-voice-1-turbo:free',
+    'elevenlabs/eleven-turbo-v2',
+    'elevenlabs/eleven-flash-v2',
+    'sesame/csm-1b',
+    'hexgrad/kokoro-82m',
+  ]) {
+    assert.ok(!ids.includes(banned), `Expected ${banned} to be excluded`);
+  }
+
+  const fishReq = buildOpenRouterSpeechRequest('fish-audio/s3-pro:free', '', 'Xin chào');
+  assert.deepEqual(fishReq, {
+    model: 'fish-audio/s3-pro:free',
+    input: 'Xin chào',
+    response_format: 'mp3',
+  });
+
+  const geminiReq = buildOpenRouterSpeechRequest('google/gemini-2.5-flash-tts', '', 'Xin chào');
+  assert.deepEqual(geminiReq, {
+    model: 'google/gemini-2.5-flash-tts',
+    input: 'Xin chào',
+    response_format: 'wav',
+    voice: 'Kore',
+  });
+
+  const maiReq = buildOpenRouterSpeechRequest(
+    'microsoft/mai-voice-2.1-flash',
+    'vi-VN-Grant:MAI-Voice-2.1-Flash',
+    'Xin chào'
+  );
+  assert.deepEqual(maiReq, {
+    model: 'microsoft/mai-voice-2.1-flash',
+    input: 'Xin chào',
+    response_format: 'mp3',
+    voice: 'vi-VN-Grant:MAI-Voice-2.1-Flash',
+  });
+});
+
+test('synthesizeWithModelFallback switches Vietnamese models automatically on HTTP 429', async () => {
+  const fallbacks = getVietnameseFallbackModels('fish-audio/s3-pro:free', 4);
+  assert.equal(fallbacks[0], 'microsoft/mai-voice-2.1-flash');
+  assert.equal(fallbacks[1], 'google/gemini-2.5-flash-tts');
+
+  // Case 1: primary hits 429, 2nd candidate (MAI-Voice) also hits 429, 3rd (Gemini) succeeds
+  const calls: Array<{ model: string; response_format: string; voice?: string }> = [];
+  const res = await synthesizeWithModelFallback({
+    modelId: 'fish-audio/s3-pro:free',
+    voiceId: '',
+    text: 'Cảm ơn bạn đã tặng quà!',
+    autoSwitchOn429: true,
+    requestSpeech: async (body: { model: string; response_format: string; voice?: string }) => {
+      calls.push({ model: body.model, response_format: body.response_format, voice: body.voice });
+      if (body.model === 'fish-audio/s3-pro:free' || body.model === 'microsoft/mai-voice-2.1-flash') {
+        return { ok: false, status: 429, error: 'Rate limit exceeded' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        buffer: Buffer.from([0x52, 0x49, 0x46, 0x46, 0x00, 0x00]),
+        contentType: 'audio/wav',
+      };
+    },
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.switchedFrom, 'fish-audio/s3-pro:free');
+  assert.equal(res.usedModel, 'google/gemini-2.5-flash-tts');
+  assert.equal(res.usedVoice, 'Kore');
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].voice, 'vi-VN-Harper:MAI-Voice-2.1-Flash');
+  assert.equal(calls[2].response_format, 'wav');
+
+  // Case 2: autoSwitchOn429=false stays on primary model and returns failure
+  const disabledCalls: string[] = [];
+  const disabledRes = await synthesizeWithModelFallback({
+    modelId: 'fish-audio/s3-pro:free',
+    voiceId: '',
+    text: 'Test',
+    autoSwitchOn429: false,
+    requestSpeech: async (body: { model: string }) => {
+      disabledCalls.push(body.model);
+      return { ok: false, status: 429, error: 'Rate limit exceeded' };
+    },
+  });
+  assert.equal(disabledRes.ok, false);
+  assert.equal(disabledCalls.length, 1);
+
+  // Case 3: HTTP 401 fails immediately without retrying other models
+  const authCalls: string[] = [];
+  const authRes = await synthesizeWithModelFallback({
+    modelId: 'fish-audio/s3-pro:free',
+    voiceId: '',
+    text: 'Test',
+    autoSwitchOn429: true,
+    requestSpeech: async (body: { model: string }) => {
+      authCalls.push(body.model);
+      return { ok: false, status: 401, error: 'Invalid API key' };
+    },
+  });
+  assert.equal(authRes.ok, false);
+  assert.equal(authCalls.length, 1);
 });

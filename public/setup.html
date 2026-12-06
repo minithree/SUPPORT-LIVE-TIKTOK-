@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Link Setup · TikTok LIVE Voice Studio</title>
-  <meta name="description" content="Trang cấu hình kênh TikTok LIVE, giọng đọc OpenRouter HeyGen, từ cấm, từ điển quà và test sự kiện." />
+  <meta name="description" content="Trang cấu hình kênh TikTok LIVE, giọng đọc OpenRouter tiếng Việt, từ cấm, từ điển quà và test sự kiện." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -454,7 +454,7 @@
           <div id="tiktok-error-box" class="notice notice-err hidden" role="alert"></div>
         </section>
 
-        <!-- 5 Event Toggles, OpenRouter Key, HeyGen Voice & Banned Words -->
+        <!-- 5 Event Toggles, OpenRouter Key, Vietnamese TTS Model & Banned Words -->
         <section class="panel" aria-labelledby="config-heading">
           <div class="panel-header">
             <h2 id="config-heading" class="panel-title">Tính năng, OpenRouter & Bộ lọc</h2>
@@ -530,10 +530,20 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-tts-model">Model OpenRouter TTS</label>
+              <label class="field-label" for="select-tts-model">Model OpenRouter (Tiếng Việt)</label>
               <select id="select-tts-model">
-                <option value="fish-audio/s3-pro:free">fish-audio/s3-pro:free (Mặc định)</option>
-                <option value="heygen/heygen-voice-1-turbo:free">heygen/heygen-voice-1-turbo:free</option>
+                <option value="fish-audio/s3-pro:free">Fish Audio S3 Pro (Free · Hỗ trợ tiếng Việt)</option>
+                <option value="fish-audio/s2.1-pro">Fish Audio S2.1 Pro (Đa ngôn ngữ · Tiếng Việt)</option>
+                <option value="fish-audio/s2-pro">Fish Audio S2 Pro (Đa ngôn ngữ · Tiếng Việt)</option>
+                <option value="microsoft/mai-voice-2.1-flash">Microsoft MAI-Voice 2.1 Flash (Giọng vi-VN · Độ trễ thấp)</option>
+                <option value="microsoft/mai-voice-2.1">Microsoft MAI-Voice 2.1 (Giọng vi-VN · Chất lượng cao)</option>
+                <option value="google/gemini-2.5-flash-tts">Google Gemini 2.5 Flash TTS (Hỗ trợ tiếng Việt)</option>
+                <option value="google/gemini-3.8-flash-lite-tts">Google Gemini 3.8 Flash Lite TTS (Nhanh · Tiếng Việt)</option>
+                <option value="google/gemini-3.8-flash-tts">Google Gemini 3.8 Flash TTS (Tự nhiên · Tiếng Việt)</option>
+                <option value="elevenlabs/eleven-flash-v2.5">ElevenLabs Flash v2.5 (Siêu nhanh · 32 ngôn ngữ gồm tiếng Việt)</option>
+                <option value="elevenlabs/eleven-v4-turbo">ElevenLabs v4 Turbo (90+ ngôn ngữ gồm tiếng Việt)</option>
+                <option value="elevenlabs/eleven-v3">ElevenLabs v3 (Biểu cảm · 70+ ngôn ngữ gồm tiếng Việt)</option>
+                <option value="minimax/speech-2.8-turbo">MiniMax Speech 2.8 Turbo (40+ ngôn ngữ gồm tiếng Việt)</option>
                 <option value="__custom__">Tự nhập model khác...</option>
               </select>
             </div>
@@ -548,12 +558,6 @@
               <label class="field-label" for="select-voice-preset">Giọng đọc (VOICE_ID)</label>
               <select id="select-voice-preset">
                 <option value="">Mặc định (Fish Audio S3 Pro)</option>
-                <option value="nadine">nadine (HeyGen)</option>
-                <option value="celeste">celeste (HeyGen)</option>
-                <option value="emma">emma (HeyGen)</option>
-                <option value="aria">aria (HeyGen)</option>
-                <option value="lucas">lucas (HeyGen)</option>
-                <option value="adam">adam (HeyGen)</option>
                 <option value="__custom__">Tự nhập VOICE_ID khác...</option>
               </select>
             </div>
@@ -577,12 +581,21 @@
             </div>
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="select-read-username">Đọc tên người bình luận</label>
-            <select id="select-read-username">
-              <option value="true">Có (Tên + nói: nội dung)</option>
-              <option value="false">Không (Chỉ đọc nội dung)</option>
-            </select>
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-read-username">Đọc tên người bình luận</label>
+              <select id="select-read-username">
+                <option value="true">Có (Tên + nói: nội dung)</option>
+                <option value="false">Không (Chỉ đọc nội dung)</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-auto-switch-429">Tự đổi model khi lỗi 429</label>
+              <select id="select-auto-switch-429">
+                <option value="true">Bật (Tự chuyển model tiếng Việt khác)</option>
+                <option value="false">Tắt (Giữ nguyên model đã chọn)</option>
+              </select>
+            </div>
           </div>
 
           <div class="field-group">
@@ -706,8 +719,15 @@
 
   <script>
     (function () {
-      const PRESET_MODELS = ['fish-audio/s3-pro:free', 'heygen/heygen-voice-1-turbo:free'];
-      const PRESET_VOICES = ['', 'nadine', 'celeste', 'emma', 'aria', 'lucas', 'adam'];
+      const FALLBACK_TTS_MODELS = [
+        {
+          id: 'fish-audio/s3-pro:free',
+          label: 'Fish Audio S3 Pro (Free · Hỗ trợ tiếng Việt)',
+          defaultVoice: '',
+          allowCustomVoice: true,
+          voices: [{ value: '', label: 'Mặc định (Fish Audio S3 Pro)' }],
+        },
+      ];
 
       const setupState = {
         logs: [],
@@ -715,6 +735,8 @@
         dictScope: 'byName',
         gifts: { byId: {}, byName: {} },
         snapshot: null,
+        ttsModels: FALLBACK_TTS_MODELS,
+        seenAutoSwitchAt: null,
       };
 
       const el = {
@@ -747,6 +769,7 @@
         selectFilterMode: document.getElementById('select-filter-mode'),
         inputMaxChat: document.getElementById('input-max-chat'),
         selectReadUsername: document.getElementById('select-read-username'),
+        selectAutoSwitch429: document.getElementById('select-auto-switch-429'),
         textareaBannedWords: document.getElementById('textarea-banned-words'),
         configFeedback: document.getElementById('config-feedback'),
         inputTestText: document.getElementById('input-test-text'),
@@ -790,20 +813,72 @@
         return data;
       }
 
-      function syncModelPresetDropdown(modelId) {
-        if (PRESET_MODELS.includes(modelId)) {
-          el.selectTtsModel.value = modelId;
-        } else {
-          el.selectTtsModel.value = '__custom__';
+      function findModelSpec(modelId) {
+        const clean = String(modelId || '').trim();
+        return setupState.ttsModels.find((m) => m.id === clean) || null;
+      }
+
+      function populateModelOptions(models) {
+        if (Array.isArray(models) && models.length > 0) {
+          setupState.ttsModels = models;
         }
+        el.selectTtsModel.innerHTML = '';
+        for (const m of setupState.ttsModels) {
+          const opt = document.createElement('option');
+          opt.value = m.id;
+          opt.textContent = m.label || m.id;
+          el.selectTtsModel.appendChild(opt);
+        }
+        const customOpt = document.createElement('option');
+        customOpt.value = '__custom__';
+        customOpt.textContent = 'Tự nhập model khác...';
+        el.selectTtsModel.appendChild(customOpt);
+      }
+
+      function syncModelPresetDropdown(modelId) {
+        const spec = findModelSpec(modelId);
+        el.selectTtsModel.value = spec ? spec.id : '__custom__';
       }
 
       function syncVoicePresetDropdown(voiceId) {
-        if (PRESET_VOICES.includes(voiceId)) {
+        const available = Array.from(el.selectVoicePreset.options).map((o) => o.value);
+        if (available.includes(voiceId)) {
           el.selectVoicePreset.value = voiceId;
-        } else {
+        } else if (available.includes('__custom__')) {
           el.selectVoicePreset.value = '__custom__';
+        } else if (available.length > 0) {
+          el.selectVoicePreset.value = available[0];
         }
+      }
+
+      function renderVoiceOptionsForModel(modelId, currentVoice) {
+        const spec = findModelSpec(modelId);
+        el.selectVoicePreset.innerHTML = '';
+
+        const voiceList = spec && Array.isArray(spec.voices) && spec.voices.length > 0
+          ? spec.voices
+          : [{ value: '', label: 'Mặc định (Theo model)' }];
+        const allowCustom = spec ? spec.allowCustomVoice !== false : true;
+
+        for (const v of voiceList) {
+          const opt = document.createElement('option');
+          opt.value = v.value;
+          opt.textContent = v.label || v.value || 'Mặc định';
+          el.selectVoicePreset.appendChild(opt);
+        }
+
+        if (allowCustom) {
+          const customOpt = document.createElement('option');
+          customOpt.value = '__custom__';
+          customOpt.textContent = 'Tự nhập VOICE_ID khác...';
+          el.selectVoicePreset.appendChild(customOpt);
+        }
+
+        el.inputVoiceId.placeholder = spec && spec.defaultVoice
+          ? 'Mặc định: ' + spec.defaultVoice
+          : 'Để trống = giọng mặc định';
+
+        syncVoicePresetDropdown(String(currentVoice || '').trim());
       }
 
       function renderSummary() {
@@ -961,6 +1036,9 @@
             apiFetch('/api/config'),
             apiFetch('/api/gifts'),
           ]);
+          if (Array.isArray(cfgRes.ttsModels) && cfgRes.ttsModels.length > 0) {
+            populateModelOptions(cfgRes.ttsModels);
+          }
           const cfg = cfgRes.config;
           if (cfg) {
             el.toggleDonate.checked = Boolean(cfg.enabledEvents?.donate);
@@ -972,9 +1050,10 @@
             el.inputTtsModel.value = cfg.ttsModel || 'fish-audio/s3-pro:free';
             syncModelPresetDropdown(el.inputTtsModel.value);
             el.inputVoiceId.value = cfg.voiceId || '';
-            syncVoicePresetDropdown(el.inputVoiceId.value);
+            renderVoiceOptionsForModel(el.inputTtsModel.value, el.inputVoiceId.value);
             el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
+            el.selectAutoSwitch429.value = cfg.autoSwitchOn429 === false ? 'false' : 'true';
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
               ? cfg.bannedWords.join(', ')
               : '';
@@ -1011,6 +1090,9 @@
         source.addEventListener('snapshot', (ev) => {
           const data = JSON.parse(ev.data);
           setupState.snapshot = data;
+          if (data.lastAutoSwitch?.at) {
+            setupState.seenAutoSwitchAt = data.lastAutoSwitch.at;
+          }
           if (Array.isArray(data.logs)) {
             setupState.logs = data.logs;
             renderLogs();
@@ -1019,7 +1101,20 @@
         });
 
         source.addEventListener('status', (ev) => {
-          setupState.snapshot = JSON.parse(ev.data);
+          const snap = JSON.parse(ev.data);
+          setupState.snapshot = snap;
+          if (snap.lastAutoSwitch?.at && snap.lastAutoSwitch.at !== setupState.seenAutoSwitchAt) {
+            setupState.seenAutoSwitchAt = snap.lastAutoSwitch.at;
+            el.inputTtsModel.value = snap.ttsModel || 'fish-audio/s3-pro:free';
+            syncModelPresetDropdown(el.inputTtsModel.value);
+            el.inputVoiceId.value = snap.voiceId || '';
+            renderVoiceOptionsForModel(el.inputTtsModel.value, el.inputVoiceId.value);
+            showNotice(
+              el.configFeedback,
+              'Model ' + snap.lastAutoSwitch.from + ' bị ' + snap.lastAutoSwitch.reason + ', đã tự chuyển sang ' + snap.lastAutoSwitch.to + '.',
+              'ok'
+            );
+          }
           renderSummary();
         });
 
@@ -1033,16 +1128,20 @@
 
       el.selectTtsModel.addEventListener('change', () => {
         if (el.selectTtsModel.value !== '__custom__') {
-          el.inputTtsModel.value = el.selectTtsModel.value;
-          if (el.selectTtsModel.value === 'fish-audio/s3-pro:free' && ['nadine', 'celeste', 'emma', 'aria', 'lucas', 'adam'].includes(el.inputVoiceId.value.trim())) {
-            el.inputVoiceId.value = '';
-            syncVoicePresetDropdown('');
-          }
+          const selectedId = el.selectTtsModel.value;
+          const spec = findModelSpec(selectedId);
+          el.inputTtsModel.value = selectedId;
+          el.inputVoiceId.value = spec ? (spec.defaultVoice || '') : '';
+          renderVoiceOptionsForModel(selectedId, el.inputVoiceId.value);
+        } else {
+          renderVoiceOptionsForModel(el.inputTtsModel.value.trim(), el.inputVoiceId.value.trim());
         }
       });
 
       el.inputTtsModel.addEventListener('input', () => {
-        syncModelPresetDropdown(el.inputTtsModel.value.trim());
+        const typedModel = el.inputTtsModel.value.trim();
+        syncModelPresetDropdown(typedModel);
+        renderVoiceOptionsForModel(typedModel, el.inputVoiceId.value.trim());
       });
 
       el.selectVoicePreset.addEventListener('change', () => {
@@ -1104,6 +1203,7 @@
             voiceId: el.inputVoiceId.value.trim(),
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
+            autoSwitchOn429: el.selectAutoSwitch429.value === 'true',
             bannedWords,
           };
           const newKey = el.inputOpenrouterKey.value.trim();
