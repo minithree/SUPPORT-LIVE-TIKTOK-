@@ -582,6 +582,7 @@ function clearPendingCombos() {
 async function disconnectTikTok(reasonText = 'Đã ngắt kết nối kênh TikTok.') {
   clearPendingCombos();
   welcomeBatcher.clear();
+  stopLiveReminder();
 
   if (tiktokConnection) {
     try {
@@ -641,6 +642,7 @@ async function connectTikTok(rawUsername) {
     state.tiktokStatus = 'connected';
     state.roomId = String(connState?.roomId || '');
     state.lastError = '';
+    startLiveReminder();
     addLog({
       type: 'system',
       label: 'Kết nối',
@@ -654,6 +656,7 @@ async function connectTikTok(rawUsername) {
     if (tiktokConnection !== conn) return;
     state.tiktokStatus = 'disconnected';
     state.viewerCount = 0;
+    stopLiveReminder();
     addLog({
       type: 'system',
       label: 'Ngắt kết nối',
@@ -1086,11 +1089,13 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (body?.enabledEvents && typeof body.enabledEvents === 'object') {
-        for (const key of ['donate', 'gift', 'chat', 'follow', 'member']) {
+        for (const key of ['donate', 'gift', 'chat', 'follow', 'member', 'reminder']) {
           if (typeof body.enabledEvents[key] === 'boolean') {
             config.enabledEvents[key] = body.enabledEvents[key];
           }
         }
+        stopLiveReminder();
+        if (state.tiktokStatus === 'connected') startLiveReminder();
       }
       if (body?.chatFilterMode === 'skip' || body?.chatFilterMode === 'mask') {
         config.chatFilterMode = body.chatFilterMode;
