@@ -89,12 +89,13 @@ test('Priority queue orders Donate > Gift > Chat > Follow > Member and caps chat
 
   queue.enqueue({ type: 'gift', text: 'Quà C' });
   queue.enqueue({ type: 'donate', text: 'Donate D' });
+  queue.enqueue({ type: 'reminder', text: 'Nhắc tương tác LIVE' });
 
   const order = [];
   while (queue.size() > 0) {
     order.push(queue.dequeue()?.text);
   }
-  assert.deepEqual(order, ['Donate D', 'Quà C', 'Chat 2', 'Chat 3', 'Follow B', 'Chào A']);
+  assert.deepEqual(order, ['Donate D', 'Quà C', 'Chat 2', 'Chat 3', 'Follow B', 'Chào A', 'Nhắc tương tác LIVE']);
 });
 
 test('Gift translator, VND formatter, cooldowns, and welcome batcher work accurately', () => {

@@ -1126,6 +1126,16 @@ const server = http.createServer(async (req, res) => {
           config.followCooldownMin = mins;
         }
       }
+      if (body?.liveReminderIntervalMin !== undefined) {
+        const mins = Number(body.liveReminderIntervalMin);
+        if (Number.isFinite(mins) && mins >= 5 && mins <= 120) {
+          config.liveReminderIntervalMin = Math.round(mins);
+        }
+      }
+      if (typeof body?.liveReminderText === 'string') {
+        config.liveReminderText = body.liveReminderText.trim().slice(0, 500)
+          || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!';
+      }
       if (typeof body?.ttsModel === 'string') {
         config.ttsModel = body.ttsModel.trim();
       }
@@ -1180,6 +1190,8 @@ const server = http.createServer(async (req, res) => {
           .filter(Boolean)
           .slice(0, 300);
       }
+      stopLiveReminder();
+      if (state.tiktokStatus === 'connected') startLiveReminder();
       addLog({
         type: 'system',
         label: 'Cấu hình',
@@ -1314,6 +1326,17 @@ const server = http.createServer(async (req, res) => {
         const user = String(body?.user || 'Quốc Khánh').trim();
         const spokenText = `Cảm ơn ${user} đã theo dõi kênh!`;
         await respondWithTestSpeech({ type, user, text: spokenText });
+        return;
+      }
+
+      if (type === 'reminder') {
+        const spokenText = String(body?.text || config.liveReminderText).trim();
+        await respondWithTestSpeech({
+          type,
+          user: '',
+          text: spokenText,
+          meta: { liveReminder: true, simulated: true },
+        });
         return;
       }
 

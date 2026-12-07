@@ -307,6 +307,7 @@
     .kind-chat { color: #cbd5e1; }
     .kind-follow { color: var(--accent-emerald); }
     .kind-member { color: var(--accent-violet); }
+    .kind-reminder { color: var(--accent-amber); }
     .kind-system { color: var(--text-secondary); }
     .kind-filtered { color: var(--accent-crimson); }
     .log-text { color: var(--text-primary); word-break: break-word; }
@@ -517,6 +518,17 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
             </div>
+
+            <div class="toggle-item">
+              <div class="toggle-label-wrap">
+                <span class="toggle-title">6. Nhắc tương tác LIVE</span>
+                <span class="toggle-desc">Thả tim, chia sẻ live và ủng hộ bằng follow</span>
+              </div>
+              <label class="switch" aria-label="Bật nhắc tương tác LIVE">
+                <input id="toggle-live-reminder" type="checkbox" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
           </div>
 
           <div class="two-col">
@@ -565,6 +577,17 @@
             <div class="field-group" style="margin-bottom: 0;">
               <label class="field-label" for="range-max-comment">Giới hạn comment: <span id="max-comment-value" class="mono">240 ký tự</span></label>
               <input id="range-max-comment" type="range" min="40" max="500" step="20" value="240" />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-reminder-interval">Chu kỳ nhắc live (phút)</label>
+              <input id="input-reminder-interval" class="input" type="number" min="5" max="120" step="5" value="10" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-reminder-text">Nội dung nhắc live</label>
+              <input id="input-reminder-text" class="input" type="text" value="Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!" />
             </div>
           </div>
 
@@ -626,6 +649,7 @@
             <button type="button" class="btn btn-sm" data-test-type="gift">Test Quà (3 Hoa hồng)</button>
             <button type="button" class="btn btn-sm" data-test-type="chat">Test Bình luận</button>
             <button type="button" class="btn btn-sm" data-test-type="follow">Test Follow mới</button>
+            <button type="button" class="btn btn-sm" data-test-type="reminder">Test nhắc live</button>
             <button type="button" class="btn btn-sm btn-full" data-test-type="member">Test Chào người mới (3 tên)</button>
           </div>
         </section>
@@ -650,6 +674,7 @@
               <button type="button" class="seg-btn" role="tab" aria-selected="false" data-log-filter="chat">Chat</button>
               <button type="button" class="seg-btn" role="tab" aria-selected="false" data-log-filter="follow">Follow</button>
               <button type="button" class="seg-btn" role="tab" aria-selected="false" data-log-filter="member">Chào mới</button>
+              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-log-filter="reminder">Nhắc live</button>
             </div>
             <span id="speaking-banner" class="panel-meta">Đang rảnh</span>
           </div>
@@ -752,6 +777,9 @@
         toggleGift: document.getElementById('toggle-gift'),
         toggleFollow: document.getElementById('toggle-follow'),
         toggleDonate: document.getElementById('toggle-donate'),
+        toggleLiveReminder: document.getElementById('toggle-live-reminder'),
+        inputReminderInterval: document.getElementById('input-reminder-interval'),
+        inputReminderText: document.getElementById('input-reminder-text'),
         selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
         selectTtsProvider: document.getElementById('select-tts-provider'),
         inputTtsEndpoint: document.getElementById('input-tts-endpoint'),
@@ -1085,6 +1113,9 @@
             el.toggleChat.checked = Boolean(cfg.enabledEvents?.chat);
             el.toggleFollow.checked = Boolean(cfg.enabledEvents?.follow);
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
+            el.toggleLiveReminder.checked = cfg.enabledEvents?.reminder !== false;
+            el.inputReminderInterval.value = String(cfg.liveReminderIntervalMin || 10);
+            el.inputReminderText.value = cfg.liveReminderText || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!';
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
             el.selectTextReadSpeaker.value = cfg.ttsSpeaker || 'speaker2';
             el.selectTtsProvider.value = cfg.ttsProvider === 'openai' ? 'openai' : 'textread';
@@ -1200,6 +1231,7 @@
               chat: el.toggleChat.checked,
               follow: el.toggleFollow.checked,
               member: el.toggleMember.checked,
+              reminder: el.toggleLiveReminder.checked,
             },
             chatFilterMode: el.selectFilterMode.value,
             ttsSpeaker: el.selectTextReadSpeaker.value,
@@ -1209,6 +1241,8 @@
             ttsVoice: el.inputTtsVoice.value.trim(),
             ttsSpeed: Number(el.rangeTtsSpeed.value),
             maxCommentLength: Number(el.rangeMaxComment.value),
+            liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
+            liveReminderText: el.inputReminderText.value.trim(),
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
             bannedWords,
@@ -1237,7 +1271,9 @@
               method: 'POST',
               body: JSON.stringify({
                 type,
-                text: el.inputTestText.value.trim(),
+                text: type === 'reminder'
+                  ? el.inputReminderText.value.trim()
+                  : el.inputTestText.value.trim(),
                 preview: true,
               }),
             });

@@ -35,6 +35,9 @@ Mở:
    - `TTS_SPEED`: tốc độ đọc, ví dụ `1.0`
    - `TTS_TIMEOUT_MS`: timeout mặc định `5000`
    - `MAX_COMMENT_LENGTH`: giới hạn ký tự comment, mặc định `240`
+   - `LIVE_REMINDER_ENABLED`: bật/tắt nhắc tương tác LIVE, mặc định `true`
+   - `LIVE_REMINDER_INTERVAL_MIN`: chu kỳ nhắc live, mặc định `10` phút
+   - `LIVE_REMINDER_TEXT`: nội dung nhắc thả tim, chia sẻ và follow
    - `PORT`: Railway cung cấp tự động
 5. Railway tạo public domain cho service.
 6. Kiểm tra `/api/health`, `/setup` và `/player`.
