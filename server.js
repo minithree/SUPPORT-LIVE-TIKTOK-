@@ -108,12 +108,16 @@ const config = {
     chat: true,
     follow: true,
     member: true,
+    reminder: process.env.LIVE_REMINDER_ENABLED !== 'false',
   },
   chatFilterMode: process.env.CHAT_FILTER_MODE === 'mask' ? 'mask' : 'skip',
   maxChatQueue: Math.max(1, Number(process.env.MAX_CHAT_QUEUE) || 15),
   welcomeBatchMs: Math.max(500, Number(process.env.WELCOME_BATCH_MS) || 3000),
   welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
   followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
+  liveReminderIntervalMin: Math.max(5, Math.min(120, Number(process.env.LIVE_REMINDER_INTERVAL_MIN) || 10)),
+  liveReminderText: String(process.env.LIVE_REMINDER_TEXT || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!')
+    .trim().slice(0, 500),
   ttsModel: findVietnameseTtsModel(process.env.TTS_MODEL)?.id || DEFAULT_TTS_MODEL,
   voiceId: isAllowedVietnameseTtsVoice(DEFAULT_TTS_MODEL, process.env.VOICE_ID)
     ? process.env.VOICE_ID.trim()
@@ -160,6 +164,7 @@ const state = {
     chat: 0,
     follow: 0,
     member: 0,
+    reminder: 0,
     filtered: 0,
     spoken: 0,
   },
@@ -206,6 +211,7 @@ async function probeOpenAiEndpoint() {
 
 let tiktokConnection = null;
 let isProcessingQueue = false;
+let liveReminderTimer = null;
 
 function hasValidWebhookSecret() {
   const secret = String(process.env.WEBHOOK_SECRET || '').trim();
@@ -279,6 +285,9 @@ function getPublicSnapshot() {
     ttsSpeed: config.ttsSpeed,
     ttsTimeoutMs: config.ttsTimeoutMs,
     maxCommentLength: config.maxCommentLength,
+    liveReminderEnabled: config.enabledEvents.reminder,
+    liveReminderIntervalMin: config.liveReminderIntervalMin,
+    liveReminderText: config.liveReminderText,
     ttsHealth: { ...ttsHealth },
     playerClients: countConnectedPlayers(),
   };
@@ -326,6 +335,29 @@ const welcomeBatcher = new WelcomeBatcher({
     });
   },
 });
+
+function stopLiveReminder() {
+  if (liveReminderTimer) {
+    clearInterval(liveReminderTimer);
+    liveReminderTimer = null;
+  }
+}
+
+function startLiveReminder() {
+  stopLiveReminder();
+  if (!config.enabledEvents.reminder) return;
+
+  const intervalMs = config.liveReminderIntervalMin * 60 * 1000;
+  liveReminderTimer = setInterval(() => {
+    if (state.tiktokStatus !== 'connected' || !config.enabledEvents.reminder) return;
+    enqueueSpeech({
+      type: 'reminder',
+      user: '',
+      text: config.liveReminderText,
+      meta: { simulated: false, liveReminder: true },
+    });
+  }, intervalMs);
+}
 
 async function callVieNeuSpeechOnce(requestBody) {
   try {
