@@ -325,11 +325,11 @@ test('TextRead free TTS rejects invalid voices and failed provider responses', a
   );
 });
 
-test('event emotion cues are limited to gifts, follows, and new members', () => {
-  assert.equal(formatSpeechForEvent('gift', 'Cảm ơn đã tặng quà!'), 'Cảm ơn đã tặng quà! [cười]');
-  assert.equal(formatSpeechForEvent('follow', 'Cảm ơn đã follow!'), 'Cảm ơn đã follow! [cười]');
-  assert.equal(formatSpeechForEvent('member', 'Chào mừng vào phòng!'), 'Chào mừng vào phòng! [cười]');
+test('event speech formatting removes emotion cues', () => {
+  assert.equal(formatSpeechForEvent('gift', 'Cảm ơn đã tặng quà!'), 'Cảm ơn đã tặng quà!');
+  assert.equal(formatSpeechForEvent('follow', 'Cảm ơn đã follow!'), 'Cảm ơn đã follow!');
+  assert.equal(formatSpeechForEvent('member', 'Chào mừng vào phòng!'), 'Chào mừng vào phòng!');
   assert.equal(formatSpeechForEvent('chat', 'Xin chào'), 'Xin chào');
   assert.equal(formatSpeechForEvent('donate', 'Cảm ơn đã donate'), 'Cảm ơn đã donate');
-  assert.equal(formatSpeechForEvent('gift', 'Đã có [cười] rồi'), 'Đã có [cười] rồi');
+  assert.equal(formatSpeechForEvent('gift', 'Đã có [cười] rồi'), 'Đã có rồi');
 });
