@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWavBuffer, encodeTtsAudioPayload, pcmToWavBase64 } from './wav.js';
-import { filterChatText, normalizeForFilter, removeVietnameseTones } from './textFilter.js';
+import { filterChatText, normalizeForFilter, removeVietnameseTones, sanitizeForSpeech } from './textFilter.js';
 import {
   CooldownTracker,
   PrioritySpeechQueue,
@@ -28,6 +28,11 @@ import {
   synthesizeVieNeuSpeech,
 } from './ttsModels.js';
 import { splitTextReadChunks, synthesizeTextRead } from './textreadTts.js';
+import {
+  buildOpenAiSpeechRequest,
+  splitOpenAiChunks,
+  synthesizeOpenAiCompatible,
+} from './openaiTts.js';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -70,6 +75,7 @@ test('Vietnamese text filter removes tones, collapses repeats, and supports skip
   const clean = filterChatText('Hôm nay stream vui quá https://example.com', ['dm'], 'skip');
   assert.equal(clean.allowed, true);
   assert.equal(clean.filteredText, 'Hôm nay stream vui quá');
+  assert.equal(sanitizeForSpeech('Xin chào 🔥 😀 @@@'), 'Xin chào');
 });
 
 test('Priority queue orders Donate > Gift > Chat > Follow > Member and caps chat queue', () => {
@@ -227,6 +233,48 @@ test('VieNeu synthesis sends one local-compatible request and returns audio', as
   assert.equal(result.ok, true);
   assert.equal(result.usedVoice, 'Mai Anh');
   assert.deepEqual(result.buffer, Buffer.from([1, 2]));
+});
+
+test('OpenAI-compatible TTS builds speech requests and chunks by punctuation', () => {
+  const text = 'Xin chào mọi người. Hôm nay live rất vui. '.repeat(20);
+  const chunks = splitOpenAiChunks(text);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => Array.from(chunk).length <= 300));
+  assert.deepEqual(buildOpenAiSpeechRequest({
+    text: 'Xin chào',
+    voice: 'vi-VN-HoaiMyNeural',
+    speed: 1.2,
+    model: 'tts-1',
+  }), {
+    model: 'tts-1',
+    input: 'Xin chào',
+    voice: 'vi-VN-HoaiMyNeural',
+    speed: 1.2,
+    response_format: 'mp3',
+  });
+});
+
+test('OpenAI-compatible synthesis sends Bearer auth and returns MP3 parts', async () => {
+  let capturedAuthorization = '';
+  const result = await synthesizeOpenAiCompatible({
+    endpoint: 'http://tts-service.railway.internal:5050/v1/audio/speech',
+    apiKey: 'test-secret',
+    voice: 'vi-VN-HoaiMyNeural',
+    speed: 1.2,
+    model: 'tts-1',
+    text: 'Xin chào.',
+    timeoutMs: 5000,
+    fetchImpl: async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedAuthorization = String(init?.headers && new Headers(init.headers).get('Authorization') || '');
+      return new Response(Buffer.from('ID3'), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+  assert.equal(capturedAuthorization, 'Bearer test-secret');
+  assert.equal(result.audioMime, 'audio/mpeg');
+  assert.equal(result.audioParts.length, 1);
 });
 
 test('TextRead free TTS splits long Vietnamese text into capped chunks and fetches MP3 audio', async () => {

@@ -628,6 +628,7 @@
               const utter = new SpeechSynthesisUtterance(text);
               utter.lang = 'vi-VN';
               utter.volume = getEffectiveGain();
+              utter.rate = Number(playerState.snapshot?.ttsSpeed || 1);
               const voices = typeof window.speechSynthesis.getVoices === 'function'
                 ? window.speechSynthesis.getVoices()
                 : [];
@@ -703,10 +704,10 @@
         } else {
           el.statAudio.textContent = 'Sẵn sàng phát loa';
           el.statAudio.className = 'summary-value status-ok';
-          el.statTtsMode.textContent = snap?.ttsProvider === 'textreadtts-free'
+          el.statTtsMode.textContent = snap?.ttsProvider === 'textread'
             ? 'TextReadTTS · miễn phí'
-            : snap?.ttsModel
-            ? 'VieNeu self-host · ' + snap.ttsModel
+            : snap?.ttsProvider === 'openai'
+            ? 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x'
             : 'Web Speech fallback';
         }
 
@@ -727,10 +728,10 @@
 
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
-        el.statVoice.textContent = snap.ttsProvider === 'textreadtts-free'
+        el.statVoice.textContent = snap.ttsProvider === 'textread'
           ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam')
-          : snap.ttsModel
-          ? 'Model: ' + snap.ttsModel + ' · Giọng: ' + (snap.voiceId || 'mặc định')
+          : snap.ttsProvider === 'openai'
+          ? 'Giọng: ' + (snap.ttsVoice || 'mặc định') + ' · Tốc độ: ' + (snap.ttsSpeed || 1) + 'x'
           : 'Giọng trình duyệt tiếng Việt';
       }
 

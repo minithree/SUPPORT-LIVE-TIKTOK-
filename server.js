@@ -14,7 +14,7 @@ import {
   formatVnd,
   translateGiftName,
 } from './lib/priorityQueue.js';
-import { verifyWebhookRequest } from './lib/auth.js';
+import { maskSecret, verifyWebhookRequest } from './lib/auth.js';
 import {
   extractTikTokComment,
   extractTikTokGift,
@@ -30,6 +30,7 @@ import {
   synthesizeVieNeuSpeech,
 } from './lib/ttsModels.js';
 import { synthesizeTextRead } from './lib/textreadTts.js';
+import { synthesizeOpenAiCompatible } from './lib/openaiTts.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -117,8 +118,17 @@ const config = {
   voiceId: isAllowedVietnameseTtsVoice(DEFAULT_TTS_MODEL, process.env.VOICE_ID)
     ? process.env.VOICE_ID.trim()
     : DEFAULT_TTS_VOICE,
-  ttsEndpoint: String(process.env.TTS_ENDPOINT || 'http://127.0.0.1:8000/v1/audio/speech').trim(),
-  ttsProvider: process.env.TTS_PROVIDER === 'vieneu' ? 'vieneu' : 'textreadtts-free',
+  ttsEndpoint: String(process.env.TTS_ENDPOINT || '').trim(),
+  ttsProvider: ['openai', 'openai-compatible'].includes(String(process.env.TTS_PROVIDER || '').toLowerCase())
+    ? 'openai'
+    : String(process.env.TTS_PROVIDER || '').toLowerCase() === 'vieneu'
+      ? 'openai'
+      : 'textread',
+  ttsApiKey: String(process.env.TTS_API_KEY || '').trim(),
+  ttsVoice: String(process.env.TTS_VOICE || process.env.VOICE_ID || 'vi-VN-HoaiMyNeural').trim(),
+  ttsSpeed: Math.max(0.25, Math.min(4, Number(process.env.TTS_SPEED) || 1)),
+  ttsTimeoutMs: Math.max(1000, Math.min(30000, Number(process.env.TTS_TIMEOUT_MS) || 5000)),
+  maxCommentLength: Math.max(40, Math.min(500, Number(process.env.MAX_COMMENT_LENGTH) || 240)),
   ttsSpeaker: ['speaker1', 'speaker2'].includes(process.env.TEXTREAD_TTS_SPEAKER)
     ? process.env.TEXTREAD_TTS_SPEAKER
     : 'speaker2',
@@ -155,6 +165,44 @@ const state = {
   },
   currentlySpeaking: null,
 };
+
+const ttsHealth = {
+  status: 'unknown',
+  checkedAt: null,
+  latencyMs: null,
+  error: '',
+};
+
+async function probeOpenAiEndpoint() {
+  if (!config.ttsEndpoint) {
+    return { status: 'degraded', error: 'TTS_ENDPOINT chưa được cấu hình.' };
+  }
+
+  const started = Date.now();
+  try {
+    const headers = {};
+    if (config.ttsApiKey) headers.Authorization = `Bearer ${config.ttsApiKey}`;
+    const response = await fetch(config.ttsEndpoint, {
+      method: 'HEAD',
+      headers,
+      signal: AbortSignal.timeout(config.ttsTimeoutMs),
+    });
+    if ([200, 401, 403, 405].includes(response.status)) {
+      return { status: 'ok', latencyMs: Date.now() - started, error: '' };
+    }
+    return {
+      status: 'degraded',
+      latencyMs: Date.now() - started,
+      error: `TTS_ENDPOINT phản hồi HTTP ${response.status}.`,
+    };
+  } catch (err) {
+    return {
+      status: 'degraded',
+      latencyMs: Date.now() - started,
+      error: err?.message || 'Không thể kết nối TTS_ENDPOINT.',
+    };
+  }
+}
 
 let tiktokConnection = null;
 let isProcessingQueue = false;
@@ -227,6 +275,11 @@ function getPublicSnapshot() {
     ttsEndpoint: config.ttsEndpoint,
     ttsProvider: config.ttsProvider,
     ttsSpeaker: config.ttsSpeaker,
+    ttsVoice: config.ttsVoice,
+    ttsSpeed: config.ttsSpeed,
+    ttsTimeoutMs: config.ttsTimeoutMs,
+    maxCommentLength: config.maxCommentLength,
+    ttsHealth: { ...ttsHealth },
     playerClients: countConnectedPlayers(),
   };
 }
@@ -235,7 +288,7 @@ function enqueueSpeech({ type, user, text, meta = {} }) {
   if (!config.enabledEvents[type]) {
     return null;
   }
-  const cleanText = sanitizeForSpeech(formatSpeechForEvent(type, text), 240);
+  const cleanText = sanitizeForSpeech(formatSpeechForEvent(type, text), config.maxCommentLength);
   if (!cleanText) return null;
 
   const result = speechQueue.enqueue({
@@ -320,21 +373,29 @@ async function callVieNeuSpeechOnce(requestBody) {
 }
 
 async function synthesizeVieNeuAudio(text) {
-  if (config.ttsProvider === 'textreadtts-free') {
+  if (config.ttsProvider === 'textread') {
     try {
+      const started = Date.now();
       const result = await synthesizeTextRead(
         text.replace(/\s*\[cười\]/gi, ''),
-        { speaker: config.ttsSpeaker }
+        { speaker: config.ttsSpeaker, timeoutMs: config.ttsTimeoutMs }
       );
+      ttsHealth.status = 'ok';
+      ttsHealth.checkedAt = new Date().toISOString();
+      ttsHealth.latencyMs = Date.now() - started;
+      ttsHealth.error = '';
       return {
         audioBase64: null,
         audioParts: result.audioParts,
         wavBase64: null,
         audioMime: result.audioMime,
-        ttsMode: 'textreadtts-free',
+        ttsMode: 'textread',
         errorReason: null,
       };
     } catch (err) {
+      ttsHealth.status = 'degraded';
+      ttsHealth.checkedAt = new Date().toISOString();
+      ttsHealth.error = err?.message || 'Không thể kết nối TextReadTTS.';
       return {
         audioBase64: null,
         audioParts: null,
@@ -346,42 +407,66 @@ async function synthesizeVieNeuAudio(text) {
     }
   }
 
-  if (!findVietnameseTtsModel(config.ttsModel)) {
-    return {
-      audioBase64: null,
-      wavBase64: null,
-      audioMime: 'audio/wav',
-      ttsMode: 'browser-fallback',
-      audioParts: null,
-      errorReason: `Model VieNeu TTS không hợp lệ: ${config.ttsModel}`,
-    };
+  if (config.ttsEndpoint) {
+    try {
+      const started = Date.now();
+      const result = await synthesizeOpenAiCompatible({
+        endpoint: config.ttsEndpoint,
+        apiKey: config.ttsApiKey,
+        voice: config.ttsVoice,
+        speed: config.ttsSpeed,
+        model: config.ttsModel,
+        text,
+        timeoutMs: config.ttsTimeoutMs,
+      });
+      ttsHealth.status = 'ok';
+      ttsHealth.checkedAt = new Date().toISOString();
+      ttsHealth.latencyMs = Date.now() - started;
+      ttsHealth.error = '';
+      return {
+        audioBase64: null,
+        audioParts: result.audioParts,
+        wavBase64: null,
+        audioMime: result.audioMime,
+        ttsMode: 'openai-compatible',
+        errorReason: null,
+      };
+    } catch (err) {
+      ttsHealth.status = 'degraded';
+      ttsHealth.checkedAt = new Date().toISOString();
+      ttsHealth.error = err?.message || 'Không thể kết nối OpenAI-compatible TTS.';
+    }
+  } else {
+    ttsHealth.status = 'degraded';
+    ttsHealth.checkedAt = new Date().toISOString();
+    ttsHealth.error = 'TTS_ENDPOINT chưa được cấu hình.';
   }
 
-  const result = await synthesizeVieNeuSpeech({
-    modelId: config.ttsModel,
-    voiceId: config.voiceId,
-    text,
-    requestSpeech: (requestBody) => callVieNeuSpeechOnce(requestBody),
-  });
-
-  if (!result.ok) {
+  try {
+    const result = await synthesizeTextRead(
+      text.replace(/\s*\[cười\]/gi, ''),
+      { speaker: config.ttsSpeaker, timeoutMs: config.ttsTimeoutMs }
+    );
     return {
       audioBase64: null,
+      audioParts: result.audioParts,
       wavBase64: null,
-      audioMime: 'audio/wav',
-      ttsMode: 'browser-fallback',
+      audioMime: result.audioMime,
+      ttsMode: 'textread-fallback',
+      errorReason: ttsHealth.error,
+    };
+  } catch (err) {
+    ttsHealth.status = 'degraded';
+    ttsHealth.error = `${ttsHealth.error || 'TTS custom lỗi.'} TextReadTTS: ${err?.message || 'lỗi kết nối.'}`;
+    return {
+      audioBase64: null,
       audioParts: null,
-      errorReason: result.errorReason || 'Lỗi tổng hợp giọng nói VieNeu.',
+      wavBase64: null,
+      audioMime: 'audio/mpeg',
+      ttsMode: 'browser-fallback',
+      errorReason: ttsHealth.error,
     };
   }
-
-  const encoded = encodeTtsAudioPayload(result.buffer, result.contentType || '');
-  return {
-    ...encoded,
-    ttsMode: 'vieneu-local',
-    audioParts: null,
-    errorReason: null,
-  };
 }
 
 async function processSpeechQueue() {
@@ -794,12 +879,31 @@ const server = http.createServer(async (req, res) => {
 
     // Health check for Railway
     if (method === 'GET' && pathname === '/api/health') {
+      const ttsConfigured = config.ttsProvider === 'textread'
+        ? true
+        : Boolean(config.ttsEndpoint);
+      let ttsStatus = 'Unknown';
+      if (!ttsConfigured) {
+        ttsStatus = 'Degraded';
+      } else if (config.ttsProvider === 'textread') {
+        ttsStatus = 'OK';
+      } else {
+        const probe = await probeOpenAiEndpoint();
+        ttsHealth.status = probe.status;
+        ttsHealth.checkedAt = new Date().toISOString();
+        ttsHealth.latencyMs = probe.latencyMs;
+        ttsHealth.error = probe.error;
+        ttsStatus = probe.status === 'ok' ? 'OK' : 'Degraded';
+      }
       sendJson(res, 200, {
         ok: true,
         uptime: Math.round(process.uptime()),
         tiktokStatus: state.tiktokStatus,
         ttsProvider: config.ttsProvider,
-        ttsConfigured: true,
+        ttsStatus,
+        ttsConfigured,
+        ttsEndpoint: config.ttsEndpoint,
+        ttsHealth: { ...ttsHealth },
       });
       return;
     }
@@ -911,6 +1015,9 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
+          ttsApiKey: '',
+          ttsApiKeyConfigured: Boolean(config.ttsApiKey),
+          ttsApiKeyMasked: maskSecret(config.ttsApiKey),
         },
         ttsModels: VIETNAMESE_TTS_MODELS,
       });
@@ -920,6 +1027,10 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/config') {
       const body = await readJsonBody(req);
 
+      if (body?.ttsProvider !== undefined && !['textread', 'openai', 'openai-compatible', 'textreadtts-free', 'vieneu'].includes(String(body.ttsProvider))) {
+        sendJson(res, 400, { error: 'Provider TTS phải là textread hoặc openai.' });
+        return;
+      }
       if (body?.ttsModel !== undefined && (
         typeof body.ttsModel !== 'string' ||
         !findVietnameseTtsModel(body.ttsModel)
@@ -984,6 +1095,39 @@ const server = http.createServer(async (req, res) => {
       if (typeof body?.ttsSpeaker === 'string') {
         config.ttsSpeaker = body.ttsSpeaker;
       }
+      if (typeof body?.ttsProvider === 'string') {
+        const provider = String(body.ttsProvider).toLowerCase();
+        config.ttsProvider = ['openai', 'openai-compatible', 'vieneu'].includes(provider)
+          ? 'openai'
+          : 'textread';
+      }
+      if (typeof body?.ttsEndpoint === 'string') {
+        config.ttsEndpoint = body.ttsEndpoint.trim().slice(0, 500);
+      }
+      if (typeof body?.ttsApiKey === 'string' && body.ttsApiKey.trim()) {
+        config.ttsApiKey = body.ttsApiKey.trim().slice(0, 500);
+      }
+      if (typeof body?.ttsVoice === 'string') {
+        config.ttsVoice = body.ttsVoice.trim().slice(0, 120) || 'vi-VN-HoaiMyNeural';
+      }
+      if (body?.ttsSpeed !== undefined) {
+        const speed = Number(body.ttsSpeed);
+        if (Number.isFinite(speed) && speed >= 0.25 && speed <= 4) {
+          config.ttsSpeed = speed;
+        }
+      }
+      if (body?.ttsTimeoutMs !== undefined) {
+        const timeout = Number(body.ttsTimeoutMs);
+        if (Number.isFinite(timeout) && timeout >= 1000 && timeout <= 30000) {
+          config.ttsTimeoutMs = Math.round(timeout);
+        }
+      }
+      if (body?.maxCommentLength !== undefined) {
+        const length = Number(body.maxCommentLength);
+        if (Number.isFinite(length) && length >= 40 && length <= 500) {
+          config.maxCommentLength = Math.round(length);
+        }
+      }
       if (typeof body?.voiceId === 'string') {
         config.voiceId = body.voiceId.trim().slice(0, 120);
       } else if (typeof body?.ttsModel === 'string') {
@@ -1010,6 +1154,9 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
+          ttsApiKey: '',
+          ttsApiKeyConfigured: Boolean(config.ttsApiKey),
+          ttsApiKeyMasked: maskSecret(config.ttsApiKey),
         },
         ttsModels: VIETNAMESE_TTS_MODELS,
       });

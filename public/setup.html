@@ -521,7 +521,14 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-textread-speaker">Giọng đọc tiếng Việt (TextReadTTS miễn phí)</label>
+              <label class="field-label" for="select-tts-provider">Provider TTS</label>
+              <select id="select-tts-provider">
+                <option value="textread">TextReadTTS (mặc định)</option>
+                <option value="openai">OpenAI-compatible</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-textread-speaker">Giọng TextReadTTS</label>
               <select id="select-textread-speaker">
                 <option value="speaker2">Giọng nam</option>
                 <option value="speaker1">Giọng nữ</option>
@@ -529,10 +536,41 @@
             </div>
           </div>
 
+          <div class="field-group">
+            <label class="field-label" for="input-tts-endpoint">TTS_ENDPOINT OpenAI-compatible</label>
+            <input id="input-tts-endpoint" class="input" type="text" placeholder="http://tts-service.railway.internal:5050/v1/audio/speech" />
+          </div>
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-tts-api-key">TTS_API_KEY</label>
+              <input id="input-tts-api-key" class="input" type="password" autocomplete="off" placeholder="Không bắt buộc · để trống để giữ key hiện tại" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-tts-voice">TTS_VOICE</label>
+              <input id="input-tts-voice" class="input" type="text" list="tts-voice-options" value="vi-VN-HoaiMyNeural" />
+              <datalist id="tts-voice-options">
+                <option value="vi-VN-HoaiMyNeural"></option>
+                <option value="vi-VN-NamMinhNeural"></option>
+                <option value="alloy"></option>
+                <option value="nova"></option>
+                <option value="shimmer"></option>
+              </datalist>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="range-tts-speed">Tốc độ đọc: <span id="tts-speed-value" class="mono">1.0x</span></label>
+              <input id="range-tts-speed" type="range" min="0.25" max="2" step="0.05" value="1" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="range-max-comment">Giới hạn comment: <span id="max-comment-value" class="mono">240 ký tự</span></label>
+              <input id="range-max-comment" type="range" min="40" max="500" step="20" value="240" />
+            </div>
+          </div>
+
           <div class="notice notice-info">
-            <strong>TextReadTTS miễn phí:</strong> nội dung cần đọc được gửi tới dịch vụ này để tạo MP3.
-            Câu dài được chia thành các đoạn ngắn; nếu API lỗi hoặc từ chối, Player sẽ dùng giọng trình duyệt.
-            <a href="https://textreadtts.com/vietnamese.html?lang=vi" target="_blank" rel="noopener noreferrer">Thông tin dịch vụ</a>.
+            <strong>Chuỗi dự phòng:</strong> OpenAI-compatible → TextReadTTS → giọng đọc của trình duyệt.
+            TextReadTTS vẫn giữ giới hạn chia tối đa 16 ký tự; provider OpenAI-compatible gửi câu theo cụm 200-300 ký tự.
           </div>
 
           <div class="two-col">
@@ -715,6 +753,14 @@
         toggleFollow: document.getElementById('toggle-follow'),
         toggleDonate: document.getElementById('toggle-donate'),
         selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
+        selectTtsProvider: document.getElementById('select-tts-provider'),
+        inputTtsEndpoint: document.getElementById('input-tts-endpoint'),
+        inputTtsApiKey: document.getElementById('input-tts-api-key'),
+        inputTtsVoice: document.getElementById('input-tts-voice'),
+        rangeTtsSpeed: document.getElementById('range-tts-speed'),
+        ttsSpeedValue: document.getElementById('tts-speed-value'),
+        rangeMaxComment: document.getElementById('range-max-comment'),
+        maxCommentValue: document.getElementById('max-comment-value'),
         selectFilterMode: document.getElementById('select-filter-mode'),
         inputMaxChat: document.getElementById('input-max-chat'),
         selectReadUsername: document.getElementById('select-read-username'),
@@ -793,6 +839,7 @@
           }
           const utterance = new SpeechSynthesisUtterance(text);
           utterance.lang = 'vi-VN';
+          utterance.rate = Number(el.rangeTtsSpeed?.value || 1);
           const voices = typeof window.speechSynthesis.getVoices === 'function'
             ? window.speechSynthesis.getVoices()
             : [];
@@ -903,9 +950,9 @@
 
         el.statPlayers.textContent = (snap.playerClients || 0) + ' trình phát';
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
-        el.statVoice.textContent = snap.ttsProvider === 'textreadtts-free'
+        el.        statVoice.textContent = snap.ttsProvider === 'textread'
           ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam') + ' · miễn phí'
-          : 'VieNeu · ' + (snap.voiceId || 'mặc định');
+          : 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x';
 
         const totalEvents =
           (snap.stats?.donate || 0) +
@@ -1040,6 +1087,17 @@
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
             el.selectTextReadSpeaker.value = cfg.ttsSpeaker || 'speaker2';
+            el.selectTtsProvider.value = cfg.ttsProvider === 'openai' ? 'openai' : 'textread';
+            el.inputTtsEndpoint.value = cfg.ttsEndpoint || '';
+            el.inputTtsApiKey.value = '';
+            el.inputTtsApiKey.placeholder = cfg.ttsApiKeyConfigured
+              ? 'Đang cấu hình · ' + (cfg.ttsApiKeyMasked || '********') + ' · để trống để giữ key'
+              : 'Không bắt buộc · để trống để giữ key hiện tại';
+            el.inputTtsVoice.value = cfg.ttsVoice || 'vi-VN-HoaiMyNeural';
+            el.rangeTtsSpeed.value = String(cfg.ttsSpeed || 1);
+            el.ttsSpeedValue.textContent = Number(cfg.ttsSpeed || 1).toFixed(2).replace(/0$/, '') + 'x';
+            el.rangeMaxComment.value = String(cfg.maxCommentLength || 240);
+            el.maxCommentValue.textContent = (cfg.maxCommentLength || 240) + ' ký tự';
             el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
@@ -1145,6 +1203,12 @@
             },
             chatFilterMode: el.selectFilterMode.value,
             ttsSpeaker: el.selectTextReadSpeaker.value,
+            ttsProvider: el.selectTtsProvider.value,
+            ttsEndpoint: el.inputTtsEndpoint.value.trim(),
+            ttsApiKey: el.inputTtsApiKey.value,
+            ttsVoice: el.inputTtsVoice.value.trim(),
+            ttsSpeed: Number(el.rangeTtsSpeed.value),
+            maxCommentLength: Number(el.rangeMaxComment.value),
             maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
             bannedWords,
@@ -1265,6 +1329,13 @@
           el.btnCopyWebhook.textContent = 'Đã sao chép';
           setTimeout(() => { el.btnCopyWebhook.textContent = 'Sao chép URL'; }, 1800);
         } catch {}
+      });
+
+      el.rangeTtsSpeed.addEventListener('input', () => {
+        el.ttsSpeedValue.textContent = Number(el.rangeTtsSpeed.value).toFixed(2).replace(/0$/, '') + 'x';
+      });
+      el.rangeMaxComment.addEventListener('input', () => {
+        el.maxCommentValue.textContent = el.rangeMaxComment.value + ' ký tự';
       });
 
       initWebhookGuide();
