@@ -593,18 +593,13 @@
             TextReadTTS vẫn giữ giới hạn chia tối đa 16 ký tự; provider OpenAI-compatible gửi câu theo cụm 200-300 ký tự.
           </div>
 
-          <div class="two-col">
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-filter-mode">Chế độ lọc bình luận</label>
-              <select id="select-filter-mode">
-                <option value="skip">Bỏ qua câu nhạy cảm (skip)</option>
-                <option value="mask">Che bằng *** (mask)</option>
-              </select>
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-max-chat">Giới hạn hàng đợi Chat</label>
-              <input id="input-max-chat" type="number" class="input tabular" min="1" max="100" value="15" />
-            </div>
+          <div class="field-group">
+            <label class="field-label" for="select-filter-mode">Chế độ lọc bình luận</label>
+            <select id="select-filter-mode">
+              <option value="skip">Bỏ qua câu nhạy cảm (skip)</option>
+              <option value="mask">Che bằng *** (mask)</option>
+            </select>
+            <p class="panel-meta">Bình luận được giữ trong hàng đợi khi Link Đọc chưa kết nối; hệ thống không tự bỏ bình luận cũ khi đông.</p>
           </div>
 
           <div class="two-col">
@@ -787,7 +782,6 @@
         rangeMaxComment: document.getElementById('range-max-comment'),
         maxCommentValue: document.getElementById('max-comment-value'),
         selectFilterMode: document.getElementById('select-filter-mode'),
-        inputMaxChat: document.getElementById('input-max-chat'),
         selectReadUsername: document.getElementById('select-read-username'),
         textareaBannedWords: document.getElementById('textarea-banned-words'),
         configFeedback: document.getElementById('config-feedback'),
@@ -1152,7 +1146,6 @@
             el.ttsSpeedValue.textContent = Number(cfg.ttsSpeed || 1).toFixed(2).replace(/0$/, '') + 'x';
             el.rangeMaxComment.value = String(cfg.maxCommentLength || 240);
             el.maxCommentValue.textContent = (cfg.maxCommentLength || 240) + ' ký tự';
-            el.inputMaxChat.value = String(cfg.maxChatQueue || 15);
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
               ? cfg.bannedWords.join(', ')
@@ -1266,7 +1259,6 @@
             maxCommentLength: Number(el.rangeMaxComment.value),
             liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
             liveReminderText: el.inputReminderText.value.trim(),
-            maxChatQueue: Number(el.inputMaxChat.value) || 15,
             readUsername: el.selectReadUsername.value === 'true',
             bannedWords,
           };

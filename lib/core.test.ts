@@ -78,14 +78,14 @@ test('Vietnamese text filter removes tones, collapses repeats, and supports skip
   assert.equal(sanitizeForSpeech('Xin chào 🔥 😀 @@@'), 'Xin chào');
 });
 
-test('Priority queue orders Donate > Gift > Chat > Follow > Member and caps chat queue', () => {
-  const queue = new PrioritySpeechQueue(2);
+test('Priority queue orders events and retains every queued comment', () => {
+  const queue = new PrioritySpeechQueue();
   queue.enqueue({ type: 'member', text: 'Chào A' });
   queue.enqueue({ type: 'follow', text: 'Follow B' });
   queue.enqueue({ type: 'chat', text: 'Chat 1' });
   queue.enqueue({ type: 'chat', text: 'Chat 2' });
-  const overflow = queue.enqueue({ type: 'chat', text: 'Chat 3' });
-  assert.equal(overflow.droppedChatCount, 1);
+  queue.enqueue({ type: 'chat', text: 'Chat 3' });
+  queue.enqueue({ type: 'chat', text: 'Chat 4' });
 
   queue.enqueue({ type: 'gift', text: 'Quà C' });
   queue.enqueue({ type: 'donate', text: 'Donate D' });
@@ -95,7 +95,7 @@ test('Priority queue orders Donate > Gift > Chat > Follow > Member and caps chat
   while (queue.size() > 0) {
     order.push(queue.dequeue()?.text);
   }
-  assert.deepEqual(order, ['Donate D', 'Quà C', 'Chat 2', 'Chat 3', 'Follow B', 'Chào A', 'Nhắc tương tác LIVE']);
+  assert.deepEqual(order, ['Donate D', 'Quà C', 'Chat 1', 'Chat 2', 'Chat 3', 'Chat 4', 'Follow B', 'Chào A', 'Nhắc tương tác LIVE']);
 });
 
 test('Gift translator, VND formatter, cooldowns, and welcome batcher work accurately', () => {

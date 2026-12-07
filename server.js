@@ -111,7 +111,6 @@ const config = {
     reminder: process.env.LIVE_REMINDER_ENABLED !== 'false',
   },
   chatFilterMode: process.env.CHAT_FILTER_MODE === 'mask' ? 'mask' : 'skip',
-  maxChatQueue: Math.max(1, Number(process.env.MAX_CHAT_QUEUE) || 15),
   welcomeBatchMs: Math.max(500, Number(process.env.WELCOME_BATCH_MS) || 3000),
   welcomeCooldownMin: Math.max(0, Number(process.env.WELCOME_COOLDOWN_MIN) || 10),
   followCooldownMin: Math.max(0, Number(process.env.FOLLOW_COOLDOWN_MIN) || 5),
@@ -142,7 +141,7 @@ const config = {
     : [...DEFAULT_BANNED_WORDS],
 };
 
-const speechQueue = new PrioritySpeechQueue(config.maxChatQueue);
+const speechQueue = new PrioritySpeechQueue();
 const followCooldown = new CooldownTracker();
 const welcomeCooldown = new CooldownTracker();
 const pendingGiftCombos = new Map();
@@ -228,16 +227,19 @@ function countConnectedPlayers() {
 
 function broadcastSse(eventName, data, targetClientType = 'all') {
   const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  let delivered = 0;
   for (const [res, meta] of sseClients.entries()) {
     if (targetClientType !== 'all' && meta.clientType !== targetClientType) {
       continue;
     }
     try {
       res.write(payload);
+      delivered += 1;
     } catch {
       sseClients.delete(res);
     }
   }
+  return delivered;
 }
 
 function addLog(entry) {
@@ -502,11 +504,12 @@ async function synthesizeVieNeuAudio(text) {
 }
 
 async function processSpeechQueue() {
-  if (isProcessingQueue) return;
+  if (isProcessingQueue || countConnectedPlayers() === 0) return;
   isProcessingQueue = true;
 
   try {
     while (speechQueue.size() > 0) {
+      if (countConnectedPlayers() === 0) break;
       const item = speechQueue.dequeue();
       if (!item) break;
 
@@ -519,10 +522,9 @@ async function processSpeechQueue() {
       broadcastStatus();
 
       const synth = await synthesizeVieNeuAudio(item.text);
-      state.stats.spoken += 1;
 
       // Only Link Đọc (`client=player`) receives `audio` packets
-      broadcastSse(
+      const delivered = broadcastSse(
         'audio',
         {
           id: item.id,
@@ -540,6 +542,12 @@ async function processSpeechQueue() {
         },
         'player'
       );
+
+      if (delivered === 0) {
+        speechQueue.enqueue(item);
+        break;
+      }
+      state.stats.spoken += 1;
 
       if (synth.errorReason) {
         addLog({
@@ -974,6 +982,7 @@ const server = http.createServer(async (req, res) => {
           logs: logs.slice(0, 60),
         })}\n\n`
       );
+      if (clientType === 'player') void processSpeechQueue();
 
       const heartbeat = setInterval(() => {
         try {
@@ -1099,13 +1108,6 @@ const server = http.createServer(async (req, res) => {
       }
       if (body?.chatFilterMode === 'skip' || body?.chatFilterMode === 'mask') {
         config.chatFilterMode = body.chatFilterMode;
-      }
-      if (body?.maxChatQueue !== undefined) {
-        const limit = Number(body.maxChatQueue);
-        if (Number.isFinite(limit) && limit >= 1 && limit <= 100) {
-          config.maxChatQueue = Math.round(limit);
-          speechQueue.setMaxChatQueue(config.maxChatQueue);
-        }
       }
       if (body?.welcomeBatchMs !== undefined) {
         const ms = Number(body.welcomeBatchMs);
