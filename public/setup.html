@@ -563,9 +563,6 @@
               <datalist id="tts-voice-options">
                 <option value="vi-VN-HoaiMyNeural"></option>
                 <option value="vi-VN-NamMinhNeural"></option>
-                <option value="alloy"></option>
-                <option value="nova"></option>
-                <option value="shimmer"></option>
               </datalist>
             </div>
           </div>
@@ -859,20 +856,46 @@
         return setupState.previewAudioContext;
       }
 
-      function playBrowserPreview(text) {
-        return new Promise((resolve, reject) => {
-          if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-            reject(new Error('Trình duyệt không hỗ trợ phát âm thanh.'));
-            return;
-          }
-          const utterance = new SpeechSynthesisUtterance(text);
-          utterance.lang = 'vi-VN';
-          utterance.rate = Number(el.rangeTtsSpeed?.value || 1);
-          const voices = typeof window.speechSynthesis.getVoices === 'function'
-            ? window.speechSynthesis.getVoices()
-            : [];
-          const viVoice = voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith('vi'));
-          if (viVoice) utterance.voice = viVoice;
+      function findVietnameseBrowserVoice() {
+        const voices = typeof window.speechSynthesis.getVoices === 'function'
+          ? window.speechSynthesis.getVoices()
+          : [];
+        return voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith('vi')) || null;
+      }
+
+      function waitForVietnameseBrowserVoice() {
+        const speech = window.speechSynthesis;
+        const voice = findVietnameseBrowserVoice();
+        if (voice) return Promise.resolve(voice);
+
+        return new Promise((resolve) => {
+          let timeoutId;
+          const finish = () => {
+            clearTimeout(timeoutId);
+            speech.removeEventListener?.('voiceschanged', onVoicesChanged);
+            resolve(findVietnameseBrowserVoice());
+          };
+          const onVoicesChanged = () => {
+            if (findVietnameseBrowserVoice()) finish();
+          };
+          speech.addEventListener?.('voiceschanged', onVoicesChanged);
+          timeoutId = setTimeout(finish, 1200);
+        });
+      }
+
+      async function playBrowserPreview(text) {
+        if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+          throw new Error('Trình duyệt không hỗ trợ phát âm thanh.');
+        }
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'vi-VN';
+        utterance.rate = Number(el.rangeTtsSpeed?.value || 1);
+        const viVoice = await waitForVietnameseBrowserVoice();
+        if (!viVoice) {
+          throw new Error('Không tìm thấy giọng tiếng Việt trên trình duyệt. Hãy cài hoặc bật voice tiếng Việt rồi thử lại.');
+        }
+        utterance.voice = viVoice;
+        await new Promise((resolve, reject) => {
           utterance.onend = resolve;
           utterance.onerror = () => reject(new Error('Trình duyệt không phát được giọng đọc dự phòng.'));
           window.speechSynthesis.speak(utterance);

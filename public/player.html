@@ -618,6 +618,33 @@
         });
       }
 
+      function findVietnameseBrowserVoice() {
+        const voices = typeof window.speechSynthesis.getVoices === 'function'
+          ? window.speechSynthesis.getVoices()
+          : [];
+        return voices.find((voice) => voice.lang && voice.lang.toLowerCase().startsWith('vi')) || null;
+      }
+
+      function waitForVietnameseBrowserVoice() {
+        const speech = window.speechSynthesis;
+        const voice = findVietnameseBrowserVoice();
+        if (voice) return Promise.resolve(voice);
+
+        return new Promise((resolve) => {
+          let timeoutId;
+          const finish = () => {
+            clearTimeout(timeoutId);
+            speech.removeEventListener?.('voiceschanged', onVoicesChanged);
+            resolve(findVietnameseBrowserVoice());
+          };
+          const onVoicesChanged = () => {
+            if (findVietnameseBrowserVoice()) finish();
+          };
+          speech.addEventListener?.('voiceschanged', onVoicesChanged);
+          timeoutId = setTimeout(finish, 1200);
+        });
+      }
+
       function playFallbackSpeech(text) {
         return new Promise((resolve) => {
           if (playerState.muted) {
@@ -630,11 +657,6 @@
               utter.lang = 'vi-VN';
               utter.volume = getEffectiveGain();
               utter.rate = Number(playerState.snapshot?.ttsSpeed || 1);
-              const voices = typeof window.speechSynthesis.getVoices === 'function'
-                ? window.speechSynthesis.getVoices()
-                : [];
-              const viVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('vi'));
-              if (viVoice) utter.voice = viVoice;
               playerState.currentUtter = utter;
               let done = false;
               const finish = () => {
@@ -644,14 +666,23 @@
                   resolve();
                 }
               };
-              utter.onend = finish;
-              utter.onerror = finish;
               playerState.currentSource = {
                 stop: () => { window.speechSynthesis.cancel(); finish(); },
               };
-              window.speechSynthesis.speak(utter);
-              try { window.speechSynthesis.resume(); } catch {}
-              setTimeout(finish, 9000);
+              void waitForVietnameseBrowserVoice().then((viVoice) => {
+                if (done) return;
+                if (!viVoice) {
+                  el.statTtsMode.textContent = 'Không tìm thấy giọng tiếng Việt trên trình duyệt; sự kiện chưa được đọc.';
+                  finish();
+                  return;
+                }
+                utter.voice = viVoice;
+                utter.onend = finish;
+                utter.onerror = finish;
+                window.speechSynthesis.speak(utter);
+                try { window.speechSynthesis.resume(); } catch {}
+                setTimeout(finish, 9000);
+              }).catch(finish);
               return;
             } catch {}
           }

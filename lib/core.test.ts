@@ -241,6 +241,7 @@ test('OpenAI-compatible TTS builds speech requests and chunks by punctuation', (
   const chunks = splitOpenAiChunks(text);
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every((chunk) => Array.from(chunk).length <= 300));
+  assert.equal(buildOpenAiSpeechRequest({ text: 'Xin chào' }).model, DEFAULT_TTS_MODEL);
   assert.deepEqual(buildOpenAiSpeechRequest({
     text: 'Xin chào',
     voice: 'vi-VN-HoaiMyNeural',
