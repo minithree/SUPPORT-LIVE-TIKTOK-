@@ -32,12 +32,17 @@ import {
 import { synthesizeTextRead } from './lib/textreadTts.js';
 import { synthesizeOpenAiCompatible } from './lib/openaiTts.js';
 import {
+  MAX_SFX_BYTES,
   MAX_SFX_ITEMS,
   clampSfxVolume,
+  deleteUploadedSfxFile,
   fetchMyInstantsAudio,
+  formatBytes,
+  getServerStorageInfo,
   loadSoundEffectsStore,
   resolveMyInstantsSound,
   saveSoundEffectsStore,
+  saveUploadedSfxFile,
   toPublicSoundEffect,
 } from './lib/myinstants.js';
 
@@ -46,6 +51,7 @@ const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const GIFTS_FILE = path.resolve(__dirname, 'gifts_vi.json');
 const SOUND_EFFECTS_FILE = path.resolve(__dirname, 'sound_effects.json');
+const SFX_UPLOADS_DIR = path.resolve(__dirname, 'sfx_uploads');
 const ENV_FILE = path.resolve(__dirname, '.env');
 
 function loadOptionalDotEnv(filePath) {
@@ -112,6 +118,11 @@ function saveGiftsDictionary(dict) {
 let giftsDict = loadGiftsDictionary();
 let soundEffects = loadSoundEffectsStore(SOUND_EFFECTS_FILE);
 const sfxAudioCache = new Map();
+try {
+  fs.mkdirSync(SFX_UPLOADS_DIR, { recursive: true });
+} catch (err) {
+  console.error('[sfx] Không thể tạo thư mục sfx_uploads:', err?.message || err);
+}
 
 const config = {
   enabledEvents: {
@@ -277,8 +288,19 @@ function broadcastStatus() {
   broadcastSse('status', getPublicSnapshot(), 'all');
 }
 
+function getStorageSnapshot() {
+  return getServerStorageInfo(SFX_UPLOADS_DIR);
+}
+
 function broadcastSfxList() {
-  broadcastSse('sfx_list', { items: soundEffects.map(toPublicSoundEffect) }, 'all');
+  broadcastSse(
+    'sfx_list',
+    {
+      items: soundEffects.map(toPublicSoundEffect),
+      storage: getStorageSnapshot(),
+    },
+    'all'
+  );
 }
 
 function getPublicSnapshot() {
@@ -309,6 +331,7 @@ function getPublicSnapshot() {
     ttsHealth: { ...ttsHealth },
     playerClients: countConnectedPlayers(),
     soundEffects: soundEffects.map(toPublicSoundEffect),
+    sfxStorage: getStorageSnapshot(),
   };
 }
 
@@ -863,6 +886,53 @@ function readJsonBody(req, maxBytes = 128 * 1024) {
   });
 }
 
+function readBinaryBody(req, maxBytes = MAX_SFX_BYTES) {
+  return new Promise((resolve, reject) => {
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      reject(new Error(`File vượt quá giới hạn tối đa ${formatBytes(maxBytes)}.`));
+      req.resume();
+      return;
+    }
+
+    let size = 0;
+    const chunks = [];
+    let settled = false;
+
+    req.on('data', (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        settled = true;
+        reject(new Error(`File vượt quá giới hạn tối đa ${formatBytes(maxBytes)}.`));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+function safeDecodeHeaderValue(rawVal) {
+  const val = String(rawVal || '').trim();
+  if (!val) return '';
+  try {
+    return decodeURIComponent(val);
+  } catch {
+    return val;
+  }
+}
+
 function sendJson(res, statusCode, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(statusCode, {
@@ -1386,9 +1456,80 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // Sound Effects (MyInstants remote soundboard -> plays on Link Đọc `/`)
+    // Sound Effects (MyInstants + MP3/WAV upload -> plays on Link Đọc `/`)
     if (method === 'GET' && pathname === '/api/sfx') {
-      sendJson(res, 200, { ok: true, items: soundEffects.map(toPublicSoundEffect) });
+      sendJson(res, 200, {
+        ok: true,
+        items: soundEffects.map(toPublicSoundEffect),
+        storage: getStorageSnapshot(),
+      });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/sfx/storage') {
+      sendJson(res, 200, { ok: true, storage: getStorageSnapshot() });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/sfx/upload') {
+      if (soundEffects.length >= MAX_SFX_ITEMS) {
+        sendJson(res, 400, { error: `Đã đạt giới hạn tối đa ${MAX_SFX_ITEMS} sound effects.` });
+        return;
+      }
+      const storageBefore = getStorageSnapshot();
+      const declaredSize = Number(req.headers['content-length'] || 0);
+      if (storageBefore.statError) {
+        sendJson(res, 500, {
+          error: `Không kiểm tra được dung lượng trống máy chủ: ${storageBefore.statError}`,
+          storage: storageBefore,
+        });
+        return;
+      }
+      if (!storageBefore.canUpload || (declaredSize > 0 && declaredSize > storageBefore.availableForUploadBytes)) {
+        sendJson(res, 507, {
+          error: `Dung lượng trống máy chủ không đủ (còn ${formatBytes(storageBefore.freeBytes)}, cần chừa tối thiểu ${formatBytes(storageBefore.minFreeBytes)}).`,
+          storage: storageBefore,
+        });
+        return;
+      }
+      try {
+        const buffer = await readBinaryBody(req, MAX_SFX_BYTES);
+        const originalFileName = safeDecodeHeaderValue(req.headers['x-file-name']);
+        const customName = safeDecodeHeaderValue(req.headers['x-sfx-name']);
+        const volume = req.headers['x-sfx-volume'];
+        const mimeType = String(req.headers['content-type'] || '');
+
+        const { item, storage } = saveUploadedSfxFile({
+          uploadsDir: SFX_UPLOADS_DIR,
+          buffer,
+          originalFileName,
+          name: customName,
+          volume,
+          mimeType,
+        });
+
+        soundEffects = saveSoundEffectsStore(SOUND_EFFECTS_FILE, [item, ...soundEffects]);
+        addLog({
+          type: 'sfx',
+          label: 'Sound FX',
+          user: 'Upload',
+          text: `Đã upload file ${item.name} (${formatBytes(item.sizeBytes)})`,
+          status: 'info',
+        });
+        broadcastSfxList();
+        broadcastStatus();
+        sendJson(res, 201, {
+          ok: true,
+          item: toPublicSoundEffect(item),
+          items: soundEffects.map(toPublicSoundEffect),
+          storage,
+        });
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err?.message || 'Không thể upload file âm thanh.',
+          storage: getStorageSnapshot(),
+        });
+      }
       return;
     }
 
@@ -1419,6 +1560,7 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           item: toPublicSoundEffect(item),
           items: soundEffects.map(toPublicSoundEffect),
+          storage: getStorageSnapshot(),
         });
       } catch (err) {
         sendJson(res, 400, { error: err?.message || 'Không thể lấy sound effect từ MyInstants.' });
@@ -1438,6 +1580,22 @@ const server = http.createServer(async (req, res) => {
       const item = soundEffects.find((entry) => entry.id === id);
       if (!item) {
         sendJson(res, 404, { error: 'Không tìm thấy sound effect.' });
+        return;
+      }
+      if (item.sourceType === 'upload' && item.localFile) {
+        const target = path.resolve(SFX_UPLOADS_DIR, item.localFile);
+        if (!target.startsWith(SFX_UPLOADS_DIR + path.sep) || !fs.existsSync(target)) {
+          sendJson(res, 404, { error: 'File âm thanh đã bị xóa khỏi máy chủ.' });
+          return;
+        }
+        const stat = fs.statSync(target);
+        res.writeHead(200, {
+          'Content-Type': item.contentType || 'audio/mpeg',
+          'Content-Length': stat.size,
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        fs.createReadStream(target).pipe(res);
         return;
       }
       try {
@@ -1525,12 +1683,14 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           item: toPublicSoundEffect(soundEffects[idx]),
           items: soundEffects.map(toPublicSoundEffect),
+          storage: getStorageSnapshot(),
         });
         return;
       }
       if (method === 'DELETE') {
         const [removed] = soundEffects.splice(idx, 1);
         sfxAudioCache.delete(removed.id);
+        deleteUploadedSfxFile(SFX_UPLOADS_DIR, removed);
         soundEffects = saveSoundEffectsStore(SOUND_EFFECTS_FILE, soundEffects);
         addLog({
           type: 'sfx',
@@ -1541,7 +1701,11 @@ const server = http.createServer(async (req, res) => {
         });
         broadcastSfxList();
         broadcastStatus();
-        sendJson(res, 200, { ok: true, items: soundEffects.map(toPublicSoundEffect) });
+        sendJson(res, 200, {
+          ok: true,
+          items: soundEffects.map(toPublicSoundEffect),
+          storage: getStorageSnapshot(),
+        });
         return;
       }
     }

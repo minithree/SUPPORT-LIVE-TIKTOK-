@@ -34,11 +34,16 @@ import {
   synthesizeOpenAiCompatible,
 } from './openaiTts.js';
 import {
+  deleteUploadedSfxFile,
+  detectUploadedAudioType,
   extractMyInstantsMetadata,
+  formatBytes,
+  getServerStorageInfo,
   loadSoundEffectsStore,
   normalizeMyInstantsUrl,
   resolveMyInstantsSound,
   saveSoundEffectsStore,
+  saveUploadedSfxFile,
 } from './myinstants.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -414,6 +419,71 @@ test('resolveMyInstantsSound fetches page + mp3 bytes and saves cleanly to store
     assert.equal(loaded.length, 1);
     assert.equal(loaded[0].name, '10 điểm');
     assert.equal(loaded[0].id, resolved.item.id);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('MP3/WAV upload validates signatures, checks free disk space, persists, and cleans up', () => {
+  const wavBuffer = buildWavBuffer(Buffer.from([0x01, 0x02, 0x03, 0x04]));
+  assert.deepEqual(detectUploadedAudioType({ fileName: 'boom.wav', buffer: wavBuffer }), {
+    ext: 'wav',
+    contentType: 'audio/wav',
+  });
+
+  const mp3Buffer = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x01]);
+  assert.deepEqual(detectUploadedAudioType({ fileName: 'clap.mp3', buffer: mp3Buffer }), {
+    ext: 'mp3',
+    contentType: 'audio/mpeg',
+  });
+
+  assert.throws(
+    () => detectUploadedAudioType({ fileName: 'fake.mp3', buffer: Buffer.from('not audio data') }),
+    /mp3 hoặc \.wav/
+  );
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfx-upload-'));
+  const uploadsDir = path.join(tmpDir, 'sfx_uploads');
+  const storePath = path.join(tmpDir, 'sound_effects.json');
+  try {
+    // Reject upload when disk free space is below reserve
+    assert.throws(
+      () =>
+        saveUploadedSfxFile({
+          uploadsDir,
+          buffer: wavBuffer,
+          originalFileName: 'boom.wav',
+          statfsFn: (() => ({ type: 0, bsize: 4096, blocks: 10000, bfree: 100, bavail: 100, files: 1000, ffree: 900 })) as unknown as typeof fs.statfsSync,
+          minFreeBytes: 20 * 1024 * 1024,
+        }),
+      /Dung lượng trống máy chủ không đủ/
+    );
+
+    const mockStatfs = (() => ({ type: 0, bsize: 4096, blocks: 100000, bfree: 50000, bavail: 50000, files: 1000, ffree: 900 })) as unknown as typeof fs.statfsSync;
+    const saved = saveUploadedSfxFile({
+      uploadsDir,
+      buffer: wavBuffer,
+      originalFileName: 'tieng_vo_tay.wav',
+      volume: 1.1,
+      statfsFn: mockStatfs,
+    });
+    assert.equal(saved.item.sourceType, 'upload');
+    assert.equal(saved.item.name, 'tieng vo tay');
+    assert.equal(saved.item.contentType, 'audio/wav');
+    assert.equal(saved.storage.sfxFileCount, 1);
+    assert.equal(saved.storage.sfxUsedBytes, wavBuffer.length);
+    assert.ok(formatBytes(saved.storage.freeBytes).includes('MB'));
+
+    saveSoundEffectsStore(storePath, [saved.item]);
+    const reloaded = loadSoundEffectsStore(storePath);
+    assert.equal(reloaded.length, 1);
+    assert.equal(reloaded[0].sourceType, 'upload');
+    assert.equal(reloaded[0].localFile, saved.item.localFile);
+
+    assert.equal(deleteUploadedSfxFile(uploadsDir, saved.item), true);
+    const afterDelete = getServerStorageInfo(uploadsDir, { statfsFn: mockStatfs });
+    assert.equal(afterDelete.sfxFileCount, 0);
+    assert.equal(afterDelete.sfxUsedBytes, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

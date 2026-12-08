@@ -395,6 +395,71 @@
     }
     .sfx-mini-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
     .sfx-mini-btn.is-del:hover { color: #fecaca; border-color: rgba(239, 68, 68, 0.5); }
+
+    .storage-box {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-input);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .storage-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .storage-top strong { color: var(--text-primary); }
+
+    .storage-bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background-color: #1e293b;
+      overflow: hidden;
+    }
+
+    .storage-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background-color: var(--accent-emerald);
+      transition: width 200ms ease, background-color 200ms ease;
+    }
+    .storage-bar-fill.is-warn { background-color: var(--accent-amber); }
+    .storage-bar-fill.is-err { background-color: var(--accent-crimson); }
+
+    .storage-meta {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    input[type="file"].input {
+      padding: 7px 10px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    input[type="file"].input::file-selector-button {
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-elevated);
+      color: var(--text-primary);
+      border-radius: 6px;
+      padding: 4px 10px;
+      margin-right: 10px;
+      font-weight: 600;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
     .log-text { color: var(--text-primary); word-break: break-word; }
     .log-user { color: var(--text-secondary); font-weight: 500; }
 
@@ -542,17 +607,36 @@
           <div id="tiktok-error-box" class="notice notice-err hidden" role="alert"></div>
         </section>
 
-        <!-- Sound Effects Remote (MyInstants -> Computer Player `/`) -->
+        <!-- Sound Effects Remote (MyInstants + MP3/WAV Upload -> Computer Player `/`) -->
         <section id="sound-effects" class="panel" aria-labelledby="sfx-heading">
           <div class="panel-header">
             <div>
-              <h2 id="sfx-heading" class="panel-title">Sound Effects (MyInstants)</h2>
+              <h2 id="sfx-heading" class="panel-title">Sound Effects (MyInstants &amp; MP3/WAV)</h2>
               <span id="sfx-pc-status" class="panel-meta">Thêm từ điện thoại · Phát qua máy tính (/)</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <button id="btn-copy-setup-link" type="button" class="btn btn-sm btn-sky" title="Sao chép link điều khiển để mở trên điện thoại">Link ĐT</button>
               <button id="btn-stop-sfx-remote" type="button" class="btn btn-sm btn-danger">Dừng SFX</button>
             </div>
+          </div>
+
+          <div id="sfx-storage-box" class="storage-box" aria-live="polite">
+            <div class="storage-top">
+              <span>Dung lượng trống máy chủ: <strong id="sfx-free-text" class="mono">Đang kiểm tra...</strong></span>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span id="sfx-storage-badge" class="panel-meta status-muted">Kiểm tra...</span>
+                <button id="btn-refresh-storage" type="button" class="sfx-mini-btn" aria-label="Làm mới dung lượng máy chủ">Làm mới</button>
+              </div>
+            </div>
+            <div class="storage-bar-track" aria-hidden="true">
+              <div id="sfx-storage-fill" class="storage-bar-fill"></div>
+            </div>
+            <div id="sfx-storage-meta" class="storage-meta mono">Tổng ổ đĩa: -- · Đã dùng cho SFX: 0 B · Tối đa 10 MB/file</div>
+          </div>
+
+          <div class="segmented" role="tablist" aria-label="Nguồn thêm Sound Effect" style="margin-bottom: 12px;">
+            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-sfx-mode="link">Link MyInstants</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-sfx-mode="upload">Upload MP3 / WAV</button>
           </div>
 
           <form id="form-add-sfx">
@@ -575,10 +659,31 @@
             </div>
           </form>
 
+          <form id="form-upload-sfx" class="hidden">
+            <div class="field-group">
+              <label class="field-label" for="input-sfx-file">Chọn file âm thanh (.mp3 hoặc .wav)</label>
+              <div class="input-row">
+                <input id="input-sfx-file" type="file" class="input" accept=".mp3,.wav,audio/mpeg,audio/wav" required />
+                <button id="btn-upload-sfx" type="submit" class="btn btn-primary">Upload SFX</button>
+              </div>
+              <span id="sfx-file-meta" class="panel-meta">Hỗ trợ MP3, WAV · Tối đa 10 MB/file.</span>
+            </div>
+            <div class="two-col" style="margin-bottom: 4px;">
+              <div class="field-group" style="margin-bottom: 0;">
+                <label class="field-label" for="input-sfx-upload-name">Tên nút bấm (tùy chọn)</label>
+                <input id="input-sfx-upload-name" type="text" class="input" placeholder="Lấy theo tên file nếu để trống" maxlength="80" />
+              </div>
+              <div class="field-group" style="margin-bottom: 0;">
+                <label class="field-label" for="range-sfx-upload-volume">Âm lượng hiệu ứng: <span id="sfx-upload-volume-value" class="mono">100%</span></label>
+                <input id="range-sfx-upload-volume" type="range" min="0.2" max="1.5" step="0.1" value="1" />
+              </div>
+            </div>
+          </form>
+
           <div id="sfx-feedback" class="notice hidden" role="status"></div>
 
           <div id="sfx-grid" class="sfx-grid" aria-live="polite">
-            <div class="empty-state" style="grid-column: 1 / -1;">Chưa có Sound Effect nào. Dán link MyInstants ở trên để thêm nút bấm phát qua máy tính.</div>
+            <div class="empty-state" style="grid-column: 1 / -1;">Chưa có Sound Effect nào. Dán link MyInstants hoặc upload file MP3/WAV ở trên để thêm nút bấm phát qua máy tính.</div>
           </div>
         </section>
 
@@ -872,6 +977,8 @@
         dictScope: 'byName',
         gifts: { byId: {}, byName: {} },
         soundEffects: [],
+        sfxStorage: null,
+        sfxMode: 'link',
         snapshot: null,
         previewAudioContext: null,
         previewing: false,
@@ -893,6 +1000,11 @@
         btnDisconnect: document.getElementById('btn-disconnect'),
         tiktokErrorBox: document.getElementById('tiktok-error-box'),
         sfxPcStatus: document.getElementById('sfx-pc-status'),
+        sfxFreeText: document.getElementById('sfx-free-text'),
+        sfxStorageBadge: document.getElementById('sfx-storage-badge'),
+        btnRefreshStorage: document.getElementById('btn-refresh-storage'),
+        sfxStorageFill: document.getElementById('sfx-storage-fill'),
+        sfxStorageMeta: document.getElementById('sfx-storage-meta'),
         btnCopySetupLink: document.getElementById('btn-copy-setup-link'),
         btnStopSfxRemote: document.getElementById('btn-stop-sfx-remote'),
         formAddSfx: document.getElementById('form-add-sfx'),
@@ -901,6 +1013,13 @@
         rangeSfxVolume: document.getElementById('range-sfx-volume'),
         sfxVolumeValue: document.getElementById('sfx-volume-value'),
         btnAddSfx: document.getElementById('btn-add-sfx'),
+        formUploadSfx: document.getElementById('form-upload-sfx'),
+        inputSfxFile: document.getElementById('input-sfx-file'),
+        sfxFileMeta: document.getElementById('sfx-file-meta'),
+        inputSfxUploadName: document.getElementById('input-sfx-upload-name'),
+        rangeSfxUploadVolume: document.getElementById('range-sfx-upload-volume'),
+        sfxUploadVolumeValue: document.getElementById('sfx-upload-volume-value'),
+        btnUploadSfx: document.getElementById('btn-upload-sfx'),
         sfxFeedback: document.getElementById('sfx-feedback'),
         sfxGrid: document.getElementById('sfx-grid'),
         btnSaveConfig: document.getElementById('btn-save-config'),
@@ -1164,6 +1283,68 @@
           : 'Nhận thẳng (không đặt WEBHOOK_SECRET)';
       }
 
+      function formatBytesClient(bytes) {
+        const value = Number(bytes);
+        if (!Number.isFinite(value) || value <= 0) return '0 B';
+        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        let unitIdx = 0;
+        let scaled = value;
+        while (scaled >= 1024 && unitIdx < units.length - 1) {
+          scaled /= 1024;
+          unitIdx += 1;
+        }
+        const decimals = unitIdx === 0 ? 0 : unitIdx === 1 ? 0 : 2;
+        return scaled.toFixed(decimals).replace(/\.00$/, '') + ' ' + units[unitIdx];
+      }
+
+      function renderStorageInfo(storage) {
+        if (!storage) return;
+        setupState.sfxStorage = storage;
+
+        if (storage.statError) {
+          el.sfxFreeText.textContent = 'Không rõ';
+          el.sfxStorageBadge.textContent = 'Không đọc được ổ đĩa';
+          el.sfxStorageBadge.className = 'panel-meta status-err';
+          el.sfxStorageFill.style.width = '100%';
+          el.sfxStorageFill.className = 'storage-bar-fill is-err';
+          el.sfxStorageMeta.textContent = storage.statError;
+          el.btnUploadSfx.disabled = true;
+          return;
+        }
+
+        const total = Number(storage.totalBytes) || 0;
+        const free = Number(storage.freeBytes) || 0;
+        const used = Math.max(0, total - free);
+        const usedPct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
+
+        el.sfxFreeText.textContent = formatBytesClient(free);
+        el.sfxStorageFill.style.width = usedPct + '%';
+
+        if (!storage.canUpload) {
+          el.sfxStorageBadge.textContent = 'Hết dung lượng upload';
+          el.sfxStorageBadge.className = 'panel-meta status-err';
+          el.sfxStorageFill.className = 'storage-bar-fill is-err';
+          el.btnUploadSfx.disabled = true;
+        } else if (storage.lowSpace) {
+          el.sfxStorageBadge.textContent = 'Dung lượng trống thấp';
+          el.sfxStorageBadge.className = 'panel-meta status-warn';
+          el.sfxStorageFill.className = 'storage-bar-fill is-warn';
+          el.btnUploadSfx.disabled = false;
+        } else {
+          el.sfxStorageBadge.textContent = 'Sẵn sàng upload';
+          el.sfxStorageBadge.className = 'panel-meta status-ok';
+          el.sfxStorageFill.className = 'storage-bar-fill';
+          el.btnUploadSfx.disabled = false;
+        }
+
+        el.sfxStorageMeta.textContent =
+          'Tổng ổ đĩa: ' + formatBytesClient(total) +
+          ' · Đã dùng cho SFX: ' + formatBytesClient(storage.sfxUsedBytes) +
+          ' (' + (storage.sfxFileCount || 0) + ' file)' +
+          ' · Tối đa ' + formatBytesClient(storage.maxFileBytes) + '/file' +
+          ' · Chừa tối thiểu ' + formatBytesClient(storage.minFreeBytes);
+      }
+
       function renderSoundEffects() {
         const items = Array.isArray(setupState.soundEffects) ? setupState.soundEffects : [];
         el.sfxGrid.innerHTML = '';
@@ -1173,7 +1354,7 @@
           empty.className = 'empty-state';
           empty.style.gridColumn = '1 / -1';
           empty.textContent =
-            'Chưa có Sound Effect nào. Dán link MyInstants ở trên để thêm nút bấm phát qua máy tính.';
+            'Chưa có Sound Effect nào. Dán link MyInstants hoặc upload file MP3/WAV ở trên để thêm nút bấm phát qua máy tính.';
           el.sfxGrid.appendChild(empty);
           return;
         }
@@ -1193,7 +1374,10 @@
 
           const metaEl = document.createElement('span');
           metaEl.className = 'sfx-pad-meta';
-          metaEl.textContent = 'Phát qua PC · ' + Math.round((Number(item.volume) || 1) * 100) + '%';
+          const sourceLabel = item.sourceType === 'upload'
+            ? 'Upload' + (item.sizeBytes ? ' · ' + formatBytesClient(item.sizeBytes) : '')
+            : 'MyInstants';
+          metaEl.textContent = 'PC · ' + Math.round((Number(item.volume) || 1) * 100) + '% · ' + sourceLabel;
 
           padBtn.appendChild(titleEl);
           padBtn.appendChild(metaEl);
@@ -1261,6 +1445,7 @@
               });
               setupState.soundEffects = Array.isArray(res.items) ? res.items : [];
               renderSoundEffects();
+              if (res.storage) renderStorageInfo(res.storage);
               showNotice(el.sfxFeedback, 'Đã xóa "' + item.name + '".', 'ok');
             } catch (err) {
               delBtn.disabled = false;
@@ -1417,6 +1602,9 @@
             setupState.soundEffects = sfxRes.items;
             renderSoundEffects();
           }
+          if (sfxRes.storage) {
+            renderStorageInfo(sfxRes.storage);
+          }
         } catch (err) {
           showNotice(el.configFeedback, err.message, 'err');
         }
@@ -1449,6 +1637,9 @@
             setupState.soundEffects = data.soundEffects;
             renderSoundEffects();
           }
+          if (data.sfxStorage) {
+            renderStorageInfo(data.sfxStorage);
+          }
           if (Array.isArray(data.logs)) {
             setupState.logs = data.logs;
             renderLogs();
@@ -1463,6 +1654,9 @@
             setupState.soundEffects = snap.soundEffects;
             renderSoundEffects();
           }
+          if (snap.sfxStorage) {
+            renderStorageInfo(snap.sfxStorage);
+          }
           renderSummary();
         });
 
@@ -1471,6 +1665,9 @@
           if (Array.isArray(payload.items)) {
             setupState.soundEffects = payload.items;
             renderSoundEffects();
+          }
+          if (payload.storage) {
+            renderStorageInfo(payload.storage);
           }
         });
 
@@ -1660,6 +1857,53 @@
         } catch {}
       });
 
+      for (const tab of document.querySelectorAll('[data-sfx-mode]')) {
+        tab.addEventListener('click', () => {
+          for (const t of document.querySelectorAll('[data-sfx-mode]')) {
+            t.setAttribute('aria-selected', 'false');
+          }
+          tab.setAttribute('aria-selected', 'true');
+          setupState.sfxMode = tab.getAttribute('data-sfx-mode') || 'link';
+          const isUpload = setupState.sfxMode === 'upload';
+          el.formAddSfx.classList.toggle('hidden', isUpload);
+          el.formUploadSfx.classList.toggle('hidden', !isUpload);
+          hideNotice(el.sfxFeedback);
+        });
+      }
+
+      el.btnRefreshStorage.addEventListener('click', async () => {
+        el.btnRefreshStorage.disabled = true;
+        try {
+          const res = await apiFetch('/api/sfx/storage');
+          if (res.storage) renderStorageInfo(res.storage);
+        } catch (err) {
+          showNotice(el.sfxFeedback, err.message, 'err');
+        } finally {
+          el.btnRefreshStorage.disabled = false;
+        }
+      });
+
+      el.inputSfxFile.addEventListener('change', () => {
+        hideNotice(el.sfxFeedback);
+        const file = el.inputSfxFile.files && el.inputSfxFile.files[0];
+        if (!file) {
+          el.sfxFileMeta.textContent = 'Hỗ trợ MP3, WAV · Tối đa 10 MB/file.';
+          return;
+        }
+        const storage = setupState.sfxStorage;
+        const maxFileBytes = storage?.maxFileBytes || 10 * 1024 * 1024;
+        const avail = storage?.availableForUploadBytes ?? Infinity;
+        let msg = 'Đã chọn: ' + file.name + ' (' + formatBytesClient(file.size) + ')';
+        if (file.size > maxFileBytes) {
+          msg += ' — Vượt giới hạn ' + formatBytesClient(maxFileBytes) + '!';
+          showNotice(el.sfxFeedback, 'File "' + file.name + '" vượt quá giới hạn tối đa ' + formatBytesClient(maxFileBytes) + '.', 'err');
+        } else if (storage && file.size > avail) {
+          msg += ' — Không đủ dung lượng trống máy chủ!';
+          showNotice(el.sfxFeedback, 'Dung lượng trống máy chủ không đủ để lưu file này (còn ' + formatBytesClient(storage.freeBytes) + ').', 'err');
+        }
+        el.sfxFileMeta.textContent = msg;
+      });
+
       el.formAddSfx.addEventListener('submit', async (e) => {
         e.preventDefault();
         const url = el.inputSfxUrl.value.trim();
@@ -1675,6 +1919,7 @@
           });
           setupState.soundEffects = Array.isArray(res.items) ? res.items : setupState.soundEffects;
           renderSoundEffects();
+          if (res.storage) renderStorageInfo(res.storage);
           el.inputSfxUrl.value = '';
           el.inputSfxName.value = '';
           showNotice(el.sfxFeedback, 'Đã thêm "' + (res.item?.name || 'SFX') + '" từ MyInstants.', 'ok');
@@ -1683,6 +1928,69 @@
         } finally {
           el.btnAddSfx.disabled = false;
           el.btnAddSfx.textContent = 'Thêm SFX';
+        }
+      });
+
+      el.formUploadSfx.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const file = el.inputSfxFile.files && el.inputSfxFile.files[0];
+        if (!file) {
+          showNotice(el.sfxFeedback, 'Vui lòng chọn file .mp3 hoặc .wav trước khi upload.', 'err');
+          return;
+        }
+        const storage = setupState.sfxStorage;
+        const maxFileBytes = storage?.maxFileBytes || 10 * 1024 * 1024;
+        if (file.size > maxFileBytes) {
+          showNotice(el.sfxFeedback, 'File vượt quá giới hạn tối đa ' + formatBytesClient(maxFileBytes) + '.', 'err');
+          return;
+        }
+        if (storage && (!storage.canUpload || file.size > storage.availableForUploadBytes)) {
+          showNotice(
+            el.sfxFeedback,
+            'Dung lượng trống máy chủ không đủ (còn ' + formatBytesClient(storage.freeBytes) + '). Hãy xóa bớt SFX cũ hoặc giải phóng dung lượng.',
+            'err'
+          );
+          return;
+        }
+
+        const customName = el.inputSfxUploadName.value.trim();
+        const volume = Number(el.rangeSfxUploadVolume.value) || 1;
+        hideNotice(el.sfxFeedback);
+        el.btnUploadSfx.disabled = true;
+        el.btnUploadSfx.textContent = 'Đang upload...';
+
+        try {
+          const response = await fetch('/api/sfx/upload', {
+            method: 'POST',
+            headers: {
+              'Content-Type': file.type || 'application/octet-stream',
+              'X-File-Name': encodeURIComponent(file.name),
+              'X-Sfx-Name': encodeURIComponent(customName),
+              'X-Sfx-Volume': String(volume),
+            },
+            body: file,
+            signal: AbortSignal.timeout(45000),
+          });
+          const res = await response.json().catch(() => ({}));
+          if (res.storage) renderStorageInfo(res.storage);
+          if (!response.ok) {
+            throw new Error(res.error || ('HTTP ' + response.status));
+          }
+          setupState.soundEffects = Array.isArray(res.items) ? res.items : setupState.soundEffects;
+          renderSoundEffects();
+          el.formUploadSfx.reset();
+          el.sfxUploadVolumeValue.textContent = '100%';
+          el.sfxFileMeta.textContent = 'Hỗ trợ MP3, WAV · Tối đa 10 MB/file.';
+          showNotice(
+            el.sfxFeedback,
+            'Đã upload "' + (res.item?.name || file.name) + '" (' + formatBytesClient(file.size) + ').',
+            'ok'
+          );
+        } catch (err) {
+          showNotice(el.sfxFeedback, err.message || 'Upload thất bại.', 'err');
+        } finally {
+          el.btnUploadSfx.textContent = 'Upload SFX';
+          el.btnUploadSfx.disabled = Boolean(setupState.sfxStorage && !setupState.sfxStorage.canUpload);
         }
       });
 
@@ -1706,6 +2014,9 @@
 
       el.rangeSfxVolume.addEventListener('input', () => {
         el.sfxVolumeValue.textContent = Math.round(Number(el.rangeSfxVolume.value) * 100) + '%';
+      });
+      el.rangeSfxUploadVolume.addEventListener('input', () => {
+        el.sfxUploadVolumeValue.textContent = Math.round(Number(el.rangeSfxUploadVolume.value) * 100) + '%';
       });
 
       el.rangeTtsSpeed.addEventListener('input', () => {
