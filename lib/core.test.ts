@@ -33,6 +33,16 @@ import {
   splitOpenAiChunks,
   synthesizeOpenAiCompatible,
 } from './openaiTts.js';
+import {
+  extractMyInstantsMetadata,
+  loadSoundEffectsStore,
+  normalizeMyInstantsUrl,
+  resolveMyInstantsSound,
+  saveSoundEffectsStore,
+} from './myinstants.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 test('WAV builder prepends valid 44-byte RIFF/WAVE header to PCM data', () => {
   const pcm = Buffer.from([0x01, 0x02, 0x03, 0x04]);
@@ -332,4 +342,79 @@ test('event speech formatting removes emotion cues', () => {
   assert.equal(formatSpeechForEvent('chat', 'Xin chào'), 'Xin chào');
   assert.equal(formatSpeechForEvent('donate', 'Cảm ơn đã donate'), 'Cảm ơn đã donate');
   assert.equal(formatSpeechForEvent('gift', 'Đã có [cười] rồi'), 'Đã có rồi');
+});
+
+test('MyInstants URL validator enforces myinstants.com domain and supported paths', () => {
+  const page = normalizeMyInstantsUrl('http://www.myinstants.com/en/instant/10-diem-64132/#top');
+  assert.equal(page.url, 'https://www.myinstants.com/en/instant/10-diem-64132/');
+  assert.equal(page.isInstantPage, true);
+  assert.equal(page.isDirectAudio, false);
+
+  const bareHost = normalizeMyInstantsUrl('myinstants.com/media/sounds/10-diem.mp3');
+  assert.equal(bareHost.url, 'https://myinstants.com/media/sounds/10-diem.mp3');
+  assert.equal(bareHost.isDirectAudio, true);
+
+  assert.throws(() => normalizeMyInstantsUrl('https://evil.example.com/instant/test'), /myinstants\.com/);
+  assert.throws(() => normalizeMyInstantsUrl('http://127.0.0.1:3000/instant/test'), /myinstants\.com/);
+  assert.throws(() => normalizeMyInstantsUrl('https://www.myinstants.com/en/index/vn/'), /instant/);
+});
+
+test('MyInstants HTML extractor selects primary instant sound instead of related buttons', () => {
+  const sampleHtml = `
+    <meta property="og:title" content="10 điểm - Sound Button"/>
+    <meta property="og:audio" content="https://www.myinstants.com/media/sounds/10-diem.mp3"/>
+    <h1 id="instant-page-title">10 điểm &amp; hay</h1>
+    <button id="instant-page-button-element" data-url="/media/sounds/10-diem.mp3" onclick="play('/media/sounds/10-diem.mp3', 'loader-', '10-diem-64132')"></button>
+    <button class="small-button" onclick="play('/media/sounds/other-sound.mp3', 'loader-1', 'other')"></button>
+  `;
+  const extracted = extractMyInstantsMetadata(sampleHtml, 'https://www.myinstants.com/en/instant/10-diem-64132/');
+  assert.equal(extracted.title, '10 điểm & hay');
+  assert.equal(extracted.mp3Url, 'https://www.myinstants.com/media/sounds/10-diem.mp3');
+
+  // Fallback when og:audio is absent and only preloadAudioUrl / og:title is present
+  const fallbackHtml = `
+    <meta property="og:title" content="Vine Boom - Instant Sound Button | MyInstants"/>
+    <script>var preloadAudioUrl='/media/sounds/vine-boom.mp3';</script>
+  `;
+  const extractedFallback = extractMyInstantsMetadata(fallbackHtml, 'https://www.myinstants.com/en/instant/vine-boom/');
+  assert.equal(extractedFallback.title, 'Vine Boom');
+  assert.equal(extractedFallback.mp3Url, 'https://www.myinstants.com/media/sounds/vine-boom.mp3');
+});
+
+test('resolveMyInstantsSound fetches page + mp3 bytes and saves cleanly to store', async () => {
+  const fakeMp3 = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x01]);
+  const resolved = await resolveMyInstantsSound({
+    url: 'https://www.myinstants.com/en/instant/10-diem-64132/',
+    volume: 1.2,
+    fetchImpl: async (input: string | URL | Request) => {
+      const target = String(input);
+      if (target.endsWith('/instant/10-diem-64132/')) {
+        return new Response(
+          '<h1 id="instant-page-title">10 điểm</h1><meta property="og:audio" content="https://www.myinstants.com/media/sounds/10-diem.mp3"/>',
+          { status: 200, headers: { 'Content-Type': 'text/html' } }
+        );
+      }
+      if (target === 'https://www.myinstants.com/media/sounds/10-diem.mp3') {
+        return new Response(fakeMp3, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+  });
+
+  assert.equal(resolved.item.name, '10 điểm');
+  assert.equal(resolved.item.volume, 1.2);
+  assert.equal(resolved.item.mp3Url, 'https://www.myinstants.com/media/sounds/10-diem.mp3');
+  assert.deepEqual(resolved.buffer, fakeMp3);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfx-store-'));
+  const storePath = path.join(tmpDir, 'sound_effects.json');
+  try {
+    saveSoundEffectsStore(storePath, [resolved.item]);
+    const loaded = loadSoundEffectsStore(storePath);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].name, '10 điểm');
+    assert.equal(loaded[0].id, resolved.item.id);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

@@ -323,8 +323,24 @@
     .kind-follow { color: var(--accent-emerald); }
     .kind-member { color: var(--accent-violet); }
     .kind-reminder { color: var(--accent-amber); }
+    .kind-sfx { color: #f472b6; }
     .kind-system { color: var(--text-secondary); }
     .kind-filtered { color: var(--accent-crimson); }
+
+    .sfx-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-elevated);
+      border: 1px solid rgba(244, 114, 182, 0.35);
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+    .sfx-banner strong { color: #f9a8d4; }
+    .sfx-banner.is-warn { border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
 
     .log-text { color: var(--text-primary); word-break: break-word; }
     .log-user { color: var(--text-secondary); font-weight: 500; }
@@ -415,6 +431,11 @@
         <span id="now-text" class="stage-text">Hãy bấm "Bật âm thanh" để bắt đầu phát giọng đọc qua loa trình duyệt.</span>
       </div>
 
+      <div id="sfx-banner" class="sfx-banner">
+        <span id="sfx-status-text">Sound Effects MyInstants: Đang chờ lệnh từ điện thoại (<a href="/setup" style="color: var(--accent-sky); text-decoration: underline;">/setup</a>)</span>
+        <span id="sfx-count-badge" class="mono" style="font-size: 0.78rem; color: var(--text-muted);">0 hiệu ứng</span>
+      </div>
+
       <div class="controls-row">
         <div class="controls-left">
           <button id="btn-mute-toggle" type="button" class="btn btn-sm" aria-pressed="false">
@@ -427,6 +448,7 @@
           </label>
         </div>
         <div class="controls-right">
+          <button id="btn-stop-sfx" type="button" class="btn btn-sm">Dừng SFX</button>
           <button id="btn-skip" type="button" class="btn btn-sm">Bỏ qua câu này</button>
           <button id="btn-clear-local" type="button" class="btn btn-sm">Xóa hàng chờ tab này</button>
         </div>
@@ -459,6 +481,9 @@
         queue: [],
         logs: [],
         snapshot: null,
+        soundEffects: [],
+        sfxBufferCache: new Map(),
+        activeSfx: new Set(),
       };
 
       const el = {
@@ -466,8 +491,12 @@
         btnMuteToggle: document.getElementById('btn-mute-toggle'),
         inputVolume: document.getElementById('input-volume'),
         volumePct: document.getElementById('volume-pct'),
+        btnStopSfx: document.getElementById('btn-stop-sfx'),
         btnSkip: document.getElementById('btn-skip'),
         btnClearLocal: document.getElementById('btn-clear-local'),
+        sfxBanner: document.getElementById('sfx-banner'),
+        sfxStatusText: document.getElementById('sfx-status-text'),
+        sfxCountBadge: document.getElementById('sfx-count-badge'),
         statTiktok: document.getElementById('stat-tiktok'),
         statRoom: document.getElementById('stat-room'),
         statAudio: document.getElementById('stat-audio'),
@@ -540,6 +569,7 @@
       function disableAudio() {
         playerState.audioEnabled = false;
         skipCurrent();
+        stopAllSfx();
         el.btnAudioToggle.textContent = 'Bật âm thanh';
         el.btnAudioToggle.setAttribute('aria-pressed', 'false');
         el.btnAudioToggle.classList.add('btn-primary');
@@ -560,7 +590,110 @@
         if (playerState.muted && 'speechSynthesis' in window) {
           try { window.speechSynthesis.cancel(); } catch {}
         }
+        if (playerState.muted) {
+          stopAllSfx();
+        }
         renderStatus();
+      }
+
+      function stopAllSfx() {
+        for (const stopper of playerState.activeSfx) {
+          try { stopper(); } catch {}
+        }
+        playerState.activeSfx.clear();
+        el.sfxBanner.classList.remove('is-warn');
+        el.sfxStatusText.textContent = 'Sound Effects MyInstants: Sẵn sàng nhận lệnh từ /setup';
+      }
+
+      function renderSfxCount() {
+        const count = Array.isArray(playerState.soundEffects) ? playerState.soundEffects.length : 0;
+        el.sfxCountBadge.textContent = count + ' hiệu ứng';
+      }
+
+      async function playSoundEffect(payload) {
+        if (!payload || !payload.audioUrl) return;
+        const sfxName = payload.name || 'Sound Effect';
+
+        if (!playerState.audioEnabled) {
+          el.sfxBanner.classList.add('is-warn');
+          el.sfxStatusText.textContent =
+            'Nhận lệnh SFX "' + sfxName + '" nhưng loa chưa bật — bấm "Bật âm thanh" để phát!';
+          return;
+        }
+
+        if (playerState.muted) {
+          el.sfxBanner.classList.add('is-warn');
+          el.sfxStatusText.textContent = 'SFX "' + sfxName + '" (đang tắt tiếng)';
+          return;
+        }
+
+        el.sfxBanner.classList.remove('is-warn');
+        el.sfxStatusText.innerHTML = '';
+        const labelPrefix = document.createTextNode('Đang phát SFX: ');
+        const strongName = document.createElement('strong');
+        strongName.textContent = sfxName;
+        el.sfxStatusText.appendChild(labelPrefix);
+        el.sfxStatusText.appendChild(strongName);
+
+        const itemVolume = Math.max(0.1, Math.min(1.5, Number(payload.volume) || 1));
+
+        try {
+          if (playerState.audioCtx && playerState.gainNode) {
+            if (playerState.audioCtx.state === 'suspended') {
+              await playerState.audioCtx.resume().catch(() => {});
+            }
+            let decoded = playerState.sfxBufferCache.get(payload.id);
+            if (!decoded) {
+              const res = await fetch(payload.audioUrl);
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+              const arrBuf = await res.arrayBuffer();
+              decoded = await playerState.audioCtx.decodeAudioData(arrBuf.slice(0));
+              playerState.sfxBufferCache.set(payload.id, decoded);
+            }
+
+            const src = playerState.audioCtx.createBufferSource();
+            const sfxGain = playerState.audioCtx.createGain();
+            sfxGain.gain.value = itemVolume;
+            src.buffer = decoded;
+            src.connect(sfxGain);
+            sfxGain.connect(playerState.gainNode);
+
+            const stopFn = () => {
+              try { src.stop(); } catch {}
+              try { src.disconnect(); } catch {}
+              try { sfxGain.disconnect(); } catch {}
+            };
+            playerState.activeSfx.add(stopFn);
+            src.onended = () => {
+              playerState.activeSfx.delete(stopFn);
+              if (playerState.activeSfx.size === 0) {
+                el.sfxStatusText.textContent = 'Sound Effects MyInstants: Sẵn sàng nhận lệnh từ /setup';
+              }
+            };
+            src.start(0);
+            return;
+          }
+        } catch {
+          // Fallback to HTMLAudioElement if Web Audio decoding fails
+        }
+
+        try {
+          const audio = new Audio(payload.audioUrl);
+          audio.volume = Math.max(0, Math.min(1, getEffectiveGain() * itemVolume));
+          const stopFn = () => {
+            try { audio.pause(); audio.currentTime = 0; } catch {}
+          };
+          playerState.activeSfx.add(stopFn);
+          const cleanup = () => {
+            playerState.activeSfx.delete(stopFn);
+            if (playerState.activeSfx.size === 0) {
+              el.sfxStatusText.textContent = 'Sound Effects MyInstants: Sẵn sàng nhận lệnh từ /setup';
+            }
+          };
+          audio.onended = cleanup;
+          audio.onerror = cleanup;
+          await audio.play();
+        } catch {}
       }
 
       function skipCurrent() {
@@ -821,6 +954,10 @@
         source.addEventListener('snapshot', (ev) => {
           const data = JSON.parse(ev.data);
           playerState.snapshot = data;
+          if (Array.isArray(data.soundEffects)) {
+            playerState.soundEffects = data.soundEffects;
+            renderSfxCount();
+          }
           if (Array.isArray(data.logs)) {
             playerState.logs = data.logs;
             renderLogs();
@@ -829,8 +966,34 @@
         });
 
         source.addEventListener('status', (ev) => {
-          playerState.snapshot = JSON.parse(ev.data);
+          const snap = JSON.parse(ev.data);
+          playerState.snapshot = snap;
+          if (Array.isArray(snap.soundEffects)) {
+            playerState.soundEffects = snap.soundEffects;
+            renderSfxCount();
+          }
           renderStatus();
+        });
+
+        source.addEventListener('sfx_list', (ev) => {
+          const payload = JSON.parse(ev.data);
+          if (Array.isArray(payload.items)) {
+            playerState.soundEffects = payload.items;
+            const validIds = new Set(payload.items.map((item) => item.id));
+            for (const key of playerState.sfxBufferCache.keys()) {
+              if (!validIds.has(key)) playerState.sfxBufferCache.delete(key);
+            }
+            renderSfxCount();
+          }
+        });
+
+        source.addEventListener('sfx', (ev) => {
+          const payload = JSON.parse(ev.data);
+          void playSoundEffect(payload);
+        });
+
+        source.addEventListener('sfx_stop', () => {
+          stopAllSfx();
         });
 
         source.addEventListener('log', (ev) => {
@@ -867,11 +1030,13 @@
         syncGain();
       });
 
+      el.btnStopSfx.addEventListener('click', stopAllSfx);
       el.btnSkip.addEventListener('click', skipCurrent);
 
       el.btnClearLocal.addEventListener('click', () => {
         playerState.queue = [];
         skipCurrent();
+        stopAllSfx();
         el.localQueueCount.textContent = 'Đang chờ phát trên tab này: 0';
       });
 

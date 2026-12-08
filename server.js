@@ -31,11 +31,21 @@ import {
 } from './lib/ttsModels.js';
 import { synthesizeTextRead } from './lib/textreadTts.js';
 import { synthesizeOpenAiCompatible } from './lib/openaiTts.js';
+import {
+  MAX_SFX_ITEMS,
+  clampSfxVolume,
+  fetchMyInstantsAudio,
+  loadSoundEffectsStore,
+  resolveMyInstantsSound,
+  saveSoundEffectsStore,
+  toPublicSoundEffect,
+} from './lib/myinstants.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const GIFTS_FILE = path.resolve(__dirname, 'gifts_vi.json');
+const SOUND_EFFECTS_FILE = path.resolve(__dirname, 'sound_effects.json');
 const ENV_FILE = path.resolve(__dirname, '.env');
 
 function loadOptionalDotEnv(filePath) {
@@ -100,6 +110,8 @@ function saveGiftsDictionary(dict) {
 }
 
 let giftsDict = loadGiftsDictionary();
+let soundEffects = loadSoundEffectsStore(SOUND_EFFECTS_FILE);
+const sfxAudioCache = new Map();
 
 const config = {
   enabledEvents: {
@@ -265,6 +277,10 @@ function broadcastStatus() {
   broadcastSse('status', getPublicSnapshot(), 'all');
 }
 
+function broadcastSfxList() {
+  broadcastSse('sfx_list', { items: soundEffects.map(toPublicSoundEffect) }, 'all');
+}
+
 function getPublicSnapshot() {
   return {
     tiktokStatus: state.tiktokStatus,
@@ -292,6 +308,7 @@ function getPublicSnapshot() {
     liveReminderText: config.liveReminderText,
     ttsHealth: { ...ttsHealth },
     playerClients: countConnectedPlayers(),
+    soundEffects: soundEffects.map(toPublicSoundEffect),
   };
 }
 
@@ -1367,6 +1384,166 @@ const server = http.createServer(async (req, res) => {
       broadcastStatus();
       sendJson(res, 200, { ok: true, cleared });
       return;
+    }
+
+    // Sound Effects (MyInstants remote soundboard -> plays on Link Đọc `/`)
+    if (method === 'GET' && pathname === '/api/sfx') {
+      sendJson(res, 200, { ok: true, items: soundEffects.map(toPublicSoundEffect) });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/sfx') {
+      const body = await readJsonBody(req);
+      if (soundEffects.length >= MAX_SFX_ITEMS) {
+        sendJson(res, 400, { error: `Đã đạt giới hạn tối đa ${MAX_SFX_ITEMS} sound effects.` });
+        return;
+      }
+      try {
+        const { item, buffer, contentType } = await resolveMyInstantsSound({
+          url: body?.url,
+          name: body?.name,
+          volume: body?.volume,
+        });
+        sfxAudioCache.set(item.id, { buffer, contentType });
+        soundEffects = saveSoundEffectsStore(SOUND_EFFECTS_FILE, [item, ...soundEffects]);
+        addLog({
+          type: 'sfx',
+          label: 'Sound FX',
+          user: 'Setup',
+          text: `Đã thêm sound effect: ${item.name}`,
+          status: 'info',
+        });
+        broadcastSfxList();
+        broadcastStatus();
+        sendJson(res, 201, {
+          ok: true,
+          item: toPublicSoundEffect(item),
+          items: soundEffects.map(toPublicSoundEffect),
+        });
+      } catch (err) {
+        sendJson(res, 400, { error: err?.message || 'Không thể lấy sound effect từ MyInstants.' });
+      }
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/sfx/stop') {
+      const delivered = broadcastSse('sfx_stop', { stoppedAt: new Date().toISOString() }, 'player');
+      sendJson(res, 200, { ok: true, delivered, playerClients: countConnectedPlayers() });
+      return;
+    }
+
+    const sfxAudioMatch = pathname.match(/^\/api\/sfx\/([^/]+)\/audio$/);
+    if (method === 'GET' && sfxAudioMatch) {
+      const id = decodeURIComponent(sfxAudioMatch[1]);
+      const item = soundEffects.find((entry) => entry.id === id);
+      if (!item) {
+        sendJson(res, 404, { error: 'Không tìm thấy sound effect.' });
+        return;
+      }
+      try {
+        let cached = sfxAudioCache.get(item.id);
+        if (!cached) {
+          cached = await fetchMyInstantsAudio({ mp3Url: item.mp3Url });
+          sfxAudioCache.set(item.id, { buffer: cached.buffer, contentType: cached.contentType });
+        }
+        res.writeHead(200, {
+          'Content-Type': cached.contentType || item.contentType || 'audio/mpeg',
+          'Content-Length': cached.buffer.length,
+          'Cache-Control': 'public, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(cached.buffer);
+      } catch (err) {
+        sendJson(res, 502, { error: err?.message || 'Không tải được âm thanh từ MyInstants.' });
+      }
+      return;
+    }
+
+    const sfxPlayMatch = pathname.match(/^\/api\/sfx\/([^/]+)\/play$/);
+    if (method === 'POST' && sfxPlayMatch) {
+      const id = decodeURIComponent(sfxPlayMatch[1]);
+      const item = soundEffects.find((entry) => entry.id === id);
+      if (!item) {
+        sendJson(res, 404, { error: 'Không tìm thấy sound effect.' });
+        return;
+      }
+      const body = await readJsonBody(req).catch(() => ({}));
+      const effectiveVolume = body?.volume !== undefined
+        ? clampSfxVolume(body.volume, item.volume)
+        : item.volume;
+      const delivered = broadcastSse(
+        'sfx',
+        {
+          id: item.id,
+          triggerId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: item.name,
+          audioUrl: `/api/sfx/${encodeURIComponent(item.id)}/audio`,
+          volume: effectiveVolume,
+          triggeredAt: new Date().toISOString(),
+        },
+        'player'
+      );
+      addLog({
+        type: 'sfx',
+        label: 'Sound FX',
+        user: 'Điều khiển',
+        text: `Phát SFX: ${item.name}`,
+        status: 'info',
+      });
+      sendJson(res, 200, {
+        ok: true,
+        delivered,
+        playerClients: countConnectedPlayers(),
+        item: toPublicSoundEffect(item),
+      });
+      return;
+    }
+
+    const sfxItemMatch = pathname.match(/^\/api\/sfx\/([^/]+)$/);
+    if (sfxItemMatch) {
+      const id = decodeURIComponent(sfxItemMatch[1]);
+      const idx = soundEffects.findIndex((entry) => entry.id === id);
+      if (idx === -1) {
+        sendJson(res, 404, { error: 'Không tìm thấy sound effect.' });
+        return;
+      }
+      if (method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const current = soundEffects[idx];
+        const nextName = typeof body?.name === 'string' && body.name.trim()
+          ? body.name.replace(/\s+/g, ' ').trim().slice(0, 80)
+          : current.name;
+        const nextVolume = body?.volume !== undefined
+          ? clampSfxVolume(body.volume, current.volume)
+          : current.volume;
+        const nextList = [...soundEffects];
+        nextList[idx] = { ...current, name: nextName, volume: nextVolume };
+        soundEffects = saveSoundEffectsStore(SOUND_EFFECTS_FILE, nextList);
+        broadcastSfxList();
+        broadcastStatus();
+        sendJson(res, 200, {
+          ok: true,
+          item: toPublicSoundEffect(soundEffects[idx]),
+          items: soundEffects.map(toPublicSoundEffect),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        const [removed] = soundEffects.splice(idx, 1);
+        sfxAudioCache.delete(removed.id);
+        soundEffects = saveSoundEffectsStore(SOUND_EFFECTS_FILE, soundEffects);
+        addLog({
+          type: 'sfx',
+          label: 'Sound FX',
+          user: 'Setup',
+          text: `Đã xóa sound effect: ${removed.name}`,
+          status: 'info',
+        });
+        broadcastSfxList();
+        broadcastStatus();
+        sendJson(res, 200, { ok: true, items: soundEffects.map(toPublicSoundEffect) });
+        return;
+      }
     }
 
     if (method === 'GET') {
