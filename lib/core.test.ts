@@ -28,6 +28,20 @@ import {
   synthesizeVieNeuSpeech,
 } from './ttsModels.js';
 import { splitTextReadChunks, synthesizeTextRead } from './textreadTts.js';
+import { splitGoogleTtsChunks, synthesizeGoogleTts } from './googleTts.js';
+import { splitSoundOfTextChunks, synthesizeSoundOfText } from './soundOfTextTts.js';
+import {
+  DEFAULT_PIPER_VOICE,
+  PIPER_VOICES,
+  isPiperAvailable,
+  resolvePiperPaths,
+  synthesizePiperLocal,
+} from './piperTts.js';
+import {
+  describeTtsFallbackChain,
+  normalizeTtsProvider,
+  synthesizeWithFallback,
+} from './ttsRouter.js';
 import {
   buildOpenAiSpeechRequest,
   splitOpenAiChunks,
@@ -488,3 +502,166 @@ test('MP3/WAV upload validates signatures, checks free disk space, persists, and
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Google TTS keeps normal sentences continuous, splits at punctuation, and falls back gtx -> tw-ob', async () => {
+  const shortSentence = 'Cảm ơn Minh Anh đã tặng 3 Hoa hồng cho kênh hôm nay!';
+  assert.deepEqual(splitGoogleTtsChunks(shortSentence), [shortSentence]);
+
+  const longSentence = `${'Chào mừng bạn mới ghé xem live hôm nay nhé. '.repeat(6)}`;
+  const longChunks = splitGoogleTtsChunks(longSentence);
+  assert.ok(longChunks.length > 1);
+  assert.ok(longChunks.every((c) => c.length <= 180));
+
+  const seenClients: string[] = [];
+  const res = await synthesizeGoogleTts('Xin chào các bạn.', {
+    fetchImpl: async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      const client = url.searchParams.get('client') || '';
+      seenClients.push(client);
+      if (client === 'gtx') {
+        return new Response('rate limited', { status: 429 });
+      }
+      return new Response(Buffer.from([0x49, 0x44, 0x33, 0x04]), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+  assert.deepEqual(seenClients, ['gtx', 'tw-ob']);
+  assert.equal(res.audioMime, 'audio/mpeg');
+  assert.equal(res.audioParts.length, 1);
+});
+
+test('TextReadTTS retries transient Server Error once per chunk', async () => {
+  let convertCalls = 0;
+  const res = await synthesizeTextRead('Xin chào', {
+    fetchImpl: async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/tts/convert') {
+        convertCalls += 1;
+        if (convertCalls === 1) {
+          return new Response(JSON.stringify({ code: 1, message: 'Server Error' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({
+          code: 0,
+          audio: 'https://textreadtts.com/tts/cache/retry.mp3',
+        }), { headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(Buffer.from('ID3'), {
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    },
+  });
+  assert.equal(convertCalls, 2);
+  assert.equal(res.audioParts.length, 1);
+});
+
+test('TTS fallback router resolves providers automatically before browser fallback', async () => {
+  assert.equal(normalizeTtsProvider('unknown'), 'google');
+  assert.equal(normalizeTtsProvider('vieneu'), 'openai');
+  assert.ok(describeTtsFallbackChain('google').includes('Edge Neural'));
+
+  const openaiFallback = await synthesizeWithFallback({
+    provider: 'openai',
+    text: 'Xin chào',
+    handlers: {
+      openai: async () => { throw new Error('TTS_ENDPOINT chưa được cấu hình.'); },
+      google: async () => ({ audioParts: ['SUQz'], audioMime: 'audio/mpeg' }),
+      edge: async () => ({ audioParts: ['EDGE'], audioMime: 'audio/mpeg' }),
+      textread: async () => ({ audioParts: ['TR'], audioMime: 'audio/mpeg' }),
+    },
+  });
+  assert.equal(openaiFallback.ttsMode, 'google-fallback');
+  assert.equal(openaiFallback.usedProvider, 'google');
+  assert.equal(openaiFallback.errorReason, null);
+  assert.ok(openaiFallback.fallbackNotice?.includes('Google TTS'));
+
+  const allFailed = await synthesizeWithFallback({
+    provider: 'google',
+    text: 'Xin chào',
+    handlers: {
+      google: async () => { throw new Error('g error'); },
+      edge: async () => { throw new Error('e error'); },
+      textread: async () => { throw new Error('t error'); },
+    },
+  });
+  assert.equal(allFailed.ttsMode, 'browser-fallback');
+  assert.equal(allFailed.audioParts, null);
+  assert.ok(allFailed.errorReason?.includes('g error'));
+
+  assert.equal(normalizeTtsProvider('sot'), 'soundoftext');
+  assert.equal(normalizeTtsProvider('local'), 'piper');
+  assert.ok(describeTtsFallbackChain('google').includes('Piper Local'));
+});
+
+test('SoundOfText TTS creates job, polls Done location, and returns continuous MP3 parts', async () => {
+  const shortSentence = 'Cảm ơn Bảo Ngọc đã ủng hộ kênh hôm nay!';
+  assert.deepEqual(splitSoundOfTextChunks(shortSentence), [shortSentence]);
+
+  let pollCount = 0;
+  const res = await synthesizeSoundOfText(shortSentence, {
+    pollDelayMs: 0,
+    fetchImpl: async (input: string | URL | Request, init?: RequestInit) => {
+      const target = String(input);
+      if (target === 'https://api.soundoftext.com/sounds' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ success: true, id: 'job-123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (target === 'https://api.soundoftext.com/sounds/job-123') {
+        pollCount += 1;
+        return new Response(
+          JSON.stringify(
+            pollCount === 1
+              ? { status: 'Pending' }
+              : { status: 'Done', location: 'https://files.soundoftext.com/job-123.mp3' }
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (target === 'https://files.soundoftext.com/job-123.mp3') {
+        return new Response(Buffer.from([0x49, 0x44, 0x33, 0x04]), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    },
+  });
+
+  assert.equal(pollCount, 2);
+  assert.equal(res.audioMime, 'audio/mpeg');
+  assert.equal(res.audioParts.length, 1);
+});
+
+test('Piper Local TTS wraps local PCM into valid WAV and checks binary/model availability', async () => {
+  assert.ok(PIPER_VOICES.length >= 2);
+  const resolved = resolvePiperPaths(DEFAULT_PIPER_VOICE, '/tmp/tts_mock');
+  assert.ok(resolved.binaryPath.endsWith(path.join('piper', 'piper')));
+  assert.equal(isPiperAvailable(DEFAULT_PIPER_VOICE, { existsFn: () => false }), false);
+
+  const mockRes = await synthesizePiperLocal({
+    text: 'Xin chào các bạn đang xem live!',
+    voice: DEFAULT_PIPER_VOICE,
+    speed: 1.25,
+    existsFn: () => true,
+    execFileFn: ((_cmd: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: Buffer) => void) => {
+      assert.ok(args.includes('--length_scale'));
+      assert.ok(args.includes('0.8'));
+      cb(null, Buffer.from([0x01, 0x02, 0x03, 0x04]));
+      return { stdin: { write: () => {}, end: () => {} } };
+    }) as unknown as typeof import('node:child_process').execFile,
+  });
+
+  assert.equal(mockRes.audioMime, 'audio/wav');
+  assert.equal(mockRes.audioParts.length, 1);
+  const wavBytes = Buffer.from(mockRes.audioParts[0], 'base64');
+  assert.equal(wavBytes.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wavBytes.toString('ascii', 8, 12), 'WAVE');
+});
+
+

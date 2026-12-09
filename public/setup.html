@@ -575,7 +575,7 @@
       <div class="summary-cell">
         <span class="summary-label">Hàng đợi & Giọng đọc</span>
         <span id="stat-queue" class="summary-value tabular">0 chờ phát</span>
-        <span id="stat-voice" class="summary-sub">TextReadTTS · giọng nam · miễn phí</span>
+        <span id="stat-voice" class="summary-sub">Google TTS · tiếng Việt liên tục · miễn phí</span>
       </div>
       <div class="summary-cell">
         <span class="summary-label">Thống kê sự kiện</span>
@@ -764,17 +764,38 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-tts-provider">Provider TTS</label>
+              <label class="field-label" for="select-tts-provider">Provider TTS (6 nguồn tiếng Việt)</label>
               <select id="select-tts-provider">
-                <option value="textread">TextReadTTS (mặc định)</option>
-                <option value="openai">OpenAI-compatible</option>
+                <option value="google">Google TTS tiếng Việt (liên tục · mặc định)</option>
+                <option value="soundoftext">SoundOfText tiếng Việt (miễn phí · MP3)</option>
+                <option value="piper">Piper Local (Offline trên máy chủ · WAV)</option>
+                <option value="edge">Edge Neural TTS (Hoài My / Nam Minh)</option>
+                <option value="textread">TextReadTTS (miễn phí · giọng nam/nữ)</option>
+                <option value="openai">OpenAI-compatible / VieNeu local</option>
               </select>
             </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-piper-voice">Giọng Piper Local (Offline)</label>
+              <select id="select-piper-voice">
+                <option value="vi_VN-25hours_single-low">Tiếng Việt 25h (Offline CPU)</option>
+                <option value="vi_VN-vivos-x_low">VIVOS Tiếng Việt (Offline CPU)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
               <label class="field-label" for="select-textread-speaker">Giọng TextReadTTS</label>
               <select id="select-textread-speaker">
                 <option value="speaker2">Giọng nam</option>
                 <option value="speaker1">Giọng nữ</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-read-username">Đọc tên người bình luận</label>
+              <select id="select-read-username">
+                <option value="true">Có (Tên + nói: nội dung)</option>
+                <option value="false">Không (Chỉ đọc nội dung)</option>
               </select>
             </div>
           </div>
@@ -820,8 +841,8 @@
           </div>
 
           <div class="notice notice-info">
-            <strong>Chuỗi dự phòng:</strong> OpenAI-compatible → TextReadTTS → giọng đọc của trình duyệt.
-            TextReadTTS vẫn giữ giới hạn chia tối đa 16 ký tự; provider OpenAI-compatible gửi câu theo cụm 200-300 ký tự.
+            <strong>Đọc liên tục &amp; tự dự phòng 6 nguồn:</strong> Google TTS, SoundOfText, Piper Local (chạy offline trên máy chủ), Edge Neural và OpenAI-compatible đều đọc liền mạch theo dấu câu.
+            Nếu nguồn chính bận hoặc mất mạng với nguồn ngoài, hệ thống tự chuyển qua các nguồn miễn phí khác và cuối cùng là Piper Local offline.
           </div>
 
           <div class="field-group">
@@ -833,18 +854,9 @@
             <p class="panel-meta">Bình luận được giữ trong hàng đợi khi Link Đọc chưa kết nối; hệ thống không tự bỏ bình luận cũ khi đông.</p>
           </div>
 
-          <div class="two-col">
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="select-read-username">Đọc tên người bình luận</label>
-              <select id="select-read-username">
-                <option value="true">Có (Tên + nói: nội dung)</option>
-                <option value="false">Không (Chỉ đọc nội dung)</option>
-              </select>
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label">Model dự phòng khi lỗi</label>
-              <input type="text" class="input" value="Chưa có model đạt tiêu chí" disabled />
-            </div>
+          <div class="field-group">
+            <span class="field-label" style="font-size: 0.82rem; font-weight: 500; color: var(--text-secondary);">Chuỗi model dự phòng tự động khi lỗi</span>
+            <div id="input-fallback-chain" class="input" style="height: auto; min-height: 40px; line-height: 1.45; color: var(--text-secondary);">SoundOfText (vi) → Piper Local (Offline) → Edge Neural (vi) → TextReadTTS → Trình duyệt</div>
           </div>
 
           <div class="field-group">
@@ -1032,6 +1044,7 @@
         inputReminderInterval: document.getElementById('input-reminder-interval'),
         inputReminderText: document.getElementById('input-reminder-text'),
         selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
+        selectPiperVoice: document.getElementById('select-piper-voice'),
         selectTtsProvider: document.getElementById('select-tts-provider'),
         inputTtsEndpoint: document.getElementById('input-tts-endpoint'),
         inputTtsApiKey: document.getElementById('input-tts-api-key'),
@@ -1042,6 +1055,7 @@
         maxCommentValue: document.getElementById('max-comment-value'),
         selectFilterMode: document.getElementById('select-filter-mode'),
         selectReadUsername: document.getElementById('select-read-username'),
+        inputFallbackChain: document.getElementById('input-fallback-chain'),
         textareaBannedWords: document.getElementById('textarea-banned-words'),
         configFeedback: document.getElementById('config-feedback'),
         inputTestText: document.getElementById('input-test-text'),
@@ -1155,72 +1169,73 @@
         });
       }
 
+      function formatFallbackChainLocal(provider) {
+        if (provider === 'openai') return 'Google TTS (vi) → SoundOfText (vi) → Piper Local (Offline) → Edge Neural (vi) → TextReadTTS → Trình duyệt';
+        if (provider === 'soundoftext') return 'Google TTS (vi) → Piper Local (Offline) → Edge Neural (vi) → TextReadTTS → Trình duyệt';
+        if (provider === 'piper') return 'Google TTS (vi) → SoundOfText (vi) → Edge Neural (vi) → TextReadTTS → Trình duyệt';
+        if (provider === 'edge') return 'Google TTS (vi) → SoundOfText (vi) → Piper Local (Offline) → TextReadTTS → Trình duyệt';
+        if (provider === 'textread') return 'Google TTS (vi) → SoundOfText (vi) → Piper Local (Offline) → Edge Neural (vi) → Trình duyệt';
+        return 'SoundOfText (vi) → Piper Local (Offline) → Edge Neural (vi) → TextReadTTS → Trình duyệt';
+      }
+
+      async function playSingleAudioPart(base64Part, mimeType, audioContext, playbackRate = 1) {
+        const binary = window.atob(base64Part);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const buffer = bytes.buffer;
+        const safeRate = Math.max(0.5, Math.min(2, Number(playbackRate) || 1));
+
+        if (audioContext) {
+          try {
+            if (audioContext.state === 'suspended') await audioContext.resume();
+            const decoded = await audioContext.decodeAudioData(buffer.slice(0));
+            await new Promise((resolve) => {
+              const source = audioContext.createBufferSource();
+              source.buffer = decoded;
+              source.playbackRate.value = safeRate;
+              source.connect(audioContext.destination);
+              source.onended = resolve;
+              source.start(0);
+            });
+            return '';
+          } catch (err) {
+            // Fall through to HTMLAudioElement
+          }
+        }
+
+        const blob = new Blob([buffer], { type: mimeType || 'audio/mpeg' });
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.playbackRate = safeRate;
+        try {
+          const playback = new Promise((resolve, reject) => {
+            audio.onended = resolve;
+            audio.onerror = () => reject(new Error('Trình duyệt không giải mã được âm thanh test.'));
+          });
+          await audio.play();
+          await playback;
+          return '';
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+
       async function playTestPreview(result, audioContext) {
         let playbackError = '';
         const audioParts = Array.isArray(result.audioParts) && result.audioParts.length > 0
           ? result.audioParts
           : [result.audioBase64].filter(Boolean);
+        const useClientRate = /^(google|soundoftext|textread)/.test(String(result.ttsMode || ''));
+        const rate = useClientRate ? Number(result.ttsSpeed || el.rangeTtsSpeed?.value || 1) : 1;
+
         if (audioParts.length > 0) {
-          if (audioParts.length > 1) {
-            for (const audioPart of audioParts) {
-              const binary = window.atob(audioPart);
-              const bytes = new Uint8Array(binary.length);
-              for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-              const url = URL.createObjectURL(new Blob([bytes], { type: result.audioMime || 'audio/mpeg' }));
-              const audio = new Audio(url);
-              try {
-                  const playback = new Promise((resolve, reject) => {
-                  audio.onended = resolve;
-                  audio.onerror = () => reject(new Error('Trình duyệt không giải mã được âm thanh test.'));
-                });
-                  await audio.play();
-                  await playback;
-              } finally {
-                URL.revokeObjectURL(url);
-              }
-            }
-            return { mode: result.ttsMode || 'TTS', warning: '' };
-          }
-
-          const binary = window.atob(audioParts[0]);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-          const buffer = bytes.buffer;
-
-          if (audioContext) {
-            try {
-              if (audioContext.state === 'suspended') await audioContext.resume();
-              const decoded = await audioContext.decodeAudioData(buffer.slice(0));
-              await new Promise((resolve) => {
-                const source = audioContext.createBufferSource();
-                source.buffer = decoded;
-                source.connect(audioContext.destination);
-                source.onended = resolve;
-                source.start(0);
-              });
-              return { mode: result.ttsMode || 'TTS', warning: '' };
-            } catch (error) {
-              playbackError = error.message || 'Web Audio không giải mã được âm thanh.';
-            }
-          }
-
           try {
-            const blob = new Blob([buffer], { type: result.audioMime || 'audio/mpeg' });
-            const url = URL.createObjectURL(blob);
-            const audio = new Audio(url);
-            try {
-              const playback = new Promise((resolve, reject) => {
-                audio.onended = resolve;
-                audio.onerror = () => reject(new Error('Trình duyệt không giải mã được âm thanh test.'));
-              });
-              await audio.play();
-              await playback;
-            } finally {
-              URL.revokeObjectURL(url);
+            for (const audioPart of audioParts) {
+              await playSingleAudioPart(audioPart, result.audioMime || 'audio/mpeg', audioContext, rate);
             }
             return { mode: result.ttsMode || 'TTS', warning: '' };
           } catch (error) {
-            playbackError = error.message || 'Trình duyệt không phát được âm thanh test.';
+            playbackError = error?.message || 'Trình duyệt không phát được âm thanh test.';
           }
         }
 
@@ -1260,7 +1275,15 @@
         el.statQueue.textContent = (snap.queueSize || 0) + ' chờ phát';
         el.statVoice.textContent = snap.ttsProvider === 'textread'
           ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam') + ' · miễn phí'
-          : 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x';
+          : snap.ttsProvider === 'soundoftext'
+            ? 'SoundOfText · tiếng Việt · ' + (snap.ttsSpeed || 1) + 'x'
+            : snap.ttsProvider === 'piper'
+              ? 'Piper Local Offline · ' + (snap.piperVoice || 'vi_VN') + ' · ' + (snap.ttsSpeed || 1) + 'x'
+              : snap.ttsProvider === 'edge'
+                ? 'Edge Neural · ' + (snap.ttsVoice || 'vi-VN-HoaiMyNeural') + ' · ' + (snap.ttsSpeed || 1) + 'x'
+                : snap.ttsProvider === 'openai'
+                  ? 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x'
+                  : 'Google TTS · tiếng Việt liên tục · ' + (snap.ttsSpeed || 1) + 'x';
 
         const totalEvents =
           (snap.stats?.donate || 0) +
@@ -1578,7 +1601,15 @@
             el.inputReminderText.value = cfg.liveReminderText || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!';
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
             el.selectTextReadSpeaker.value = cfg.ttsSpeaker || 'speaker2';
-            el.selectTtsProvider.value = cfg.ttsProvider === 'openai' ? 'openai' : 'textread';
+            if (el.selectPiperVoice && cfg.piperVoice) {
+              el.selectPiperVoice.value = cfg.piperVoice;
+            }
+            el.selectTtsProvider.value = ['google', 'soundoftext', 'piper', 'edge', 'textread', 'openai'].includes(cfg.ttsProvider)
+              ? cfg.ttsProvider
+              : 'google';
+            if (el.inputFallbackChain) {
+              el.inputFallbackChain.textContent = cfg.ttsFallbackChain || formatFallbackChainLocal(el.selectTtsProvider.value);
+            }
             el.inputTtsEndpoint.value = cfg.ttsEndpoint || '';
             el.inputTtsApiKey.value = '';
             el.inputTtsApiKey.placeholder = cfg.ttsApiKeyConfigured
@@ -1726,6 +1757,7 @@
             },
             chatFilterMode: el.selectFilterMode.value,
             ttsSpeaker: el.selectTextReadSpeaker.value,
+            piperVoice: el.selectPiperVoice.value,
             ttsProvider: el.selectTtsProvider.value,
             ttsEndpoint: el.inputTtsEndpoint.value.trim(),
             ttsApiKey: el.inputTtsApiKey.value,
@@ -1779,8 +1811,14 @@
                 'Đang phát bằng ' + playback.mode + ': ' + playbackWarning,
                 'err'
               );
+            } else if (result.fallbackNotice) {
+              showNotice(
+                el.configFeedback,
+                'Đã phát test · ' + result.fallbackNotice,
+                'info'
+              );
             } else {
-              showNotice(el.configFeedback, 'Đã phát test bằng ' + playback.mode + '.', 'ok');
+              showNotice(el.configFeedback, 'Đã phát test thành công bằng ' + playback.mode + '.', 'ok');
             }
           } catch (err) {
             showNotice(el.configFeedback, err.message, 'err');
@@ -2017,6 +2055,12 @@
       });
       el.rangeSfxUploadVolume.addEventListener('input', () => {
         el.sfxUploadVolumeValue.textContent = Math.round(Number(el.rangeSfxUploadVolume.value) * 100) + '%';
+      });
+
+      el.selectTtsProvider.addEventListener('change', () => {
+        if (el.inputFallbackChain) {
+          el.inputFallbackChain.textContent = formatFallbackChainLocal(el.selectTtsProvider.value);
+        }
       });
 
       el.rangeTtsSpeed.addEventListener('input', () => {

@@ -5,3 +5,6 @@ node_modules
 dist
 coverage
 *.log
+tts_local
+sfx_uploads
+sound_effects.json

@@ -31,6 +31,20 @@ import {
 } from './lib/ttsModels.js';
 import { synthesizeTextRead } from './lib/textreadTts.js';
 import { synthesizeOpenAiCompatible } from './lib/openaiTts.js';
+import { synthesizeGoogleTts } from './lib/googleTts.js';
+import { synthesizeSoundOfText } from './lib/soundOfTextTts.js';
+import {
+  DEFAULT_PIPER_VOICE,
+  PIPER_VOICES,
+  isPiperAvailable,
+  synthesizePiperLocal,
+} from './lib/piperTts.js';
+import { DEFAULT_EDGE_VOICE, synthesizeEdgeNeural } from './lib/msedgeTts.js';
+import {
+  describeTtsFallbackChain,
+  normalizeTtsProvider,
+  synthesizeWithFallback,
+} from './lib/ttsRouter.js';
 import {
   MAX_SFX_BYTES,
   MAX_SFX_ITEMS,
@@ -145,19 +159,18 @@ const config = {
     ? process.env.VOICE_ID.trim()
     : DEFAULT_TTS_VOICE,
   ttsEndpoint: String(process.env.TTS_ENDPOINT || '').trim(),
-  ttsProvider: ['openai', 'openai-compatible'].includes(String(process.env.TTS_PROVIDER || '').toLowerCase())
-    ? 'openai'
-    : String(process.env.TTS_PROVIDER || '').toLowerCase() === 'vieneu'
-      ? 'openai'
-      : 'textread',
+  ttsProvider: normalizeTtsProvider(process.env.TTS_PROVIDER || 'google'),
   ttsApiKey: String(process.env.TTS_API_KEY || '').trim(),
-  ttsVoice: String(process.env.TTS_VOICE || process.env.VOICE_ID || 'vi-VN-HoaiMyNeural').trim(),
+  ttsVoice: String(process.env.TTS_VOICE || process.env.VOICE_ID || DEFAULT_EDGE_VOICE).trim(),
   ttsSpeed: Math.max(0.25, Math.min(4, Number(process.env.TTS_SPEED) || 1)),
   ttsTimeoutMs: Math.max(1000, Math.min(30000, Number(process.env.TTS_TIMEOUT_MS) || 5000)),
   maxCommentLength: Math.max(40, Math.min(500, Number(process.env.MAX_COMMENT_LENGTH) || 240)),
   ttsSpeaker: ['speaker1', 'speaker2'].includes(process.env.TEXTREAD_TTS_SPEAKER)
     ? process.env.TEXTREAD_TTS_SPEAKER
     : 'speaker2',
+  piperVoice: PIPER_VOICES.some((v) => v.id === process.env.PIPER_VOICE)
+    ? process.env.PIPER_VOICE
+    : DEFAULT_PIPER_VOICE,
   readUsername: true,
   bannedWords: process.env.BANNED_WORDS
     ? process.env.BANNED_WORDS.split(',').map((s) => s.trim()).filter(Boolean)
@@ -320,7 +333,10 @@ function getPublicSnapshot() {
     voiceId: config.voiceId,
     ttsEndpoint: config.ttsEndpoint,
     ttsProvider: config.ttsProvider,
+    ttsFallbackChain: describeTtsFallbackChain(config.ttsProvider),
     ttsSpeaker: config.ttsSpeaker,
+    piperVoice: config.piperVoice,
+    piperAvailable: isPiperAvailable(config.piperVoice),
     ttsVoice: config.ttsVoice,
     ttsSpeed: config.ttsSpeed,
     ttsTimeoutMs: config.ttsTimeoutMs,
@@ -447,100 +463,71 @@ async function callVieNeuSpeechOnce(requestBody) {
 }
 
 async function synthesizeVieNeuAudio(text) {
-  if (config.ttsProvider === 'textread') {
-    try {
-      const started = Date.now();
-      const result = await synthesizeTextRead(
-        text.replace(/\s*\[cười\]/gi, ''),
-        { speaker: config.ttsSpeaker, timeoutMs: config.ttsTimeoutMs }
-      );
-      ttsHealth.status = 'ok';
-      ttsHealth.checkedAt = new Date().toISOString();
-      ttsHealth.latencyMs = Date.now() - started;
-      ttsHealth.error = '';
-      return {
-        audioBase64: null,
-        audioParts: result.audioParts,
-        wavBase64: null,
-        audioMime: result.audioMime,
-        ttsMode: 'textread',
-        errorReason: null,
-      };
-    } catch (err) {
-      ttsHealth.status = 'degraded';
-      ttsHealth.checkedAt = new Date().toISOString();
-      ttsHealth.error = err?.message || 'Không thể kết nối TextReadTTS.';
-      return {
-        audioBase64: null,
-        audioParts: null,
-        wavBase64: null,
-        audioMime: 'audio/mpeg',
-        ttsMode: 'browser-fallback',
-        errorReason: err?.message || 'Không thể kết nối TextReadTTS.',
-      };
-    }
-  }
+  const cleanText = String(text || '').replace(/\s*\[cười\]/gi, '').trim();
+  const started = Date.now();
 
-  if (config.ttsEndpoint) {
-    try {
-      const started = Date.now();
-      const result = await synthesizeOpenAiCompatible({
-        endpoint: config.ttsEndpoint,
-        apiKey: config.ttsApiKey,
-        voice: config.ttsVoice,
-        speed: config.ttsSpeed,
-        model: config.ttsModel,
-        text,
-        timeoutMs: config.ttsTimeoutMs,
-      });
-      ttsHealth.status = 'ok';
-      ttsHealth.checkedAt = new Date().toISOString();
-      ttsHealth.latencyMs = Date.now() - started;
-      ttsHealth.error = '';
-      return {
-        audioBase64: null,
-        audioParts: result.audioParts,
-        wavBase64: null,
-        audioMime: result.audioMime,
-        ttsMode: 'openai-compatible',
-        errorReason: null,
-      };
-    } catch (err) {
-      ttsHealth.status = 'degraded';
-      ttsHealth.checkedAt = new Date().toISOString();
-      ttsHealth.error = err?.message || 'Không thể kết nối OpenAI-compatible TTS.';
-    }
+  const result = await synthesizeWithFallback({
+    provider: config.ttsProvider,
+    text: cleanText,
+    handlers: {
+      openai: async (inputText) => {
+        if (!config.ttsEndpoint) {
+          throw new Error('TTS_ENDPOINT chưa được cấu hình.');
+        }
+        return synthesizeOpenAiCompatible({
+          endpoint: config.ttsEndpoint,
+          apiKey: config.ttsApiKey,
+          voice: config.ttsVoice,
+          speed: config.ttsSpeed,
+          model: config.ttsModel,
+          text: inputText,
+          timeoutMs: config.ttsTimeoutMs,
+        });
+      },
+      google: async (inputText) =>
+        synthesizeGoogleTts(inputText, {
+          timeoutMs: Math.max(5000, config.ttsTimeoutMs),
+        }),
+      soundoftext: async (inputText) =>
+        synthesizeSoundOfText(inputText, {
+          timeoutMs: Math.max(6000, config.ttsTimeoutMs),
+        }),
+      piper: async (inputText) =>
+        synthesizePiperLocal({
+          text: inputText,
+          voice: config.piperVoice,
+          speed: config.ttsSpeed,
+          timeoutMs: Math.max(8000, config.ttsTimeoutMs),
+        }),
+      edge: async (inputText) =>
+        synthesizeEdgeNeural({
+          text: inputText,
+          voice: config.ttsVoice,
+          speed: config.ttsSpeed,
+          timeoutMs: Math.max(6000, config.ttsTimeoutMs),
+        }),
+      textread: async (inputText) =>
+        synthesizeTextRead(inputText, {
+          speaker: config.ttsSpeaker,
+          timeoutMs: Math.max(6000, config.ttsTimeoutMs),
+        }),
+    },
+  });
+
+  ttsHealth.checkedAt = new Date().toISOString();
+  ttsHealth.latencyMs = Date.now() - started;
+  if (result.audioParts && result.audioParts.length > 0) {
+    ttsHealth.status = result.primaryError ? 'degraded' : 'ok';
+    ttsHealth.error = result.primaryError || '';
   } else {
     ttsHealth.status = 'degraded';
-    ttsHealth.checkedAt = new Date().toISOString();
-    ttsHealth.error = 'TTS_ENDPOINT chưa được cấu hình.';
+    ttsHealth.error = result.errorReason || 'TTS máy chủ lỗi.';
   }
 
-  try {
-    const result = await synthesizeTextRead(
-      text.replace(/\s*\[cười\]/gi, ''),
-      { speaker: config.ttsSpeaker, timeoutMs: config.ttsTimeoutMs }
-    );
-    return {
-      audioBase64: null,
-      audioParts: result.audioParts,
-      wavBase64: null,
-      audioMime: result.audioMime,
-      ttsMode: 'textread-fallback',
-      errorReason: ttsHealth.error,
-    };
-  } catch (err) {
-    ttsHealth.status = 'degraded';
-    ttsHealth.error = `${ttsHealth.error || 'TTS custom lỗi.'} TextReadTTS: ${err?.message || 'lỗi kết nối.'}`;
-    return {
-      audioBase64: null,
-      audioParts: null,
-      wavBase64: null,
-      audioMime: 'audio/mpeg',
-      ttsMode: 'browser-fallback',
-      errorReason: ttsHealth.error,
-    };
-  }
+  return {
+    ...result,
+    ttsSpeed: config.ttsSpeed,
+  };
 }
 
 async function processSpeechQueue() {
@@ -577,6 +564,7 @@ async function processSpeechQueue() {
           audioMime: synth.audioMime,
           wavBase64: synth.wavBase64,
           ttsMode: synth.ttsMode,
+          ttsSpeed: synth.ttsSpeed,
           errorReason: synth.errorReason,
           createdAt: item.createdAt,
         },
@@ -1009,13 +997,13 @@ const server = http.createServer(async (req, res) => {
 
     // Health check for Railway
     if (method === 'GET' && pathname === '/api/health') {
-      const ttsConfigured = config.ttsProvider === 'textread'
-        ? true
-        : Boolean(config.ttsEndpoint);
+      const ttsConfigured = config.ttsProvider === 'openai'
+        ? Boolean(config.ttsEndpoint)
+        : true;
       let ttsStatus = 'Unknown';
       if (!ttsConfigured) {
         ttsStatus = 'Degraded';
-      } else if (config.ttsProvider === 'textread') {
+      } else if (config.ttsProvider !== 'openai') {
         ttsStatus = 'OK';
       } else {
         const probe = await probeOpenAiEndpoint();
@@ -1146,6 +1134,9 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
+          ttsFallbackChain: describeTtsFallbackChain(config.ttsProvider),
+          piperAvailable: isPiperAvailable(config.piperVoice),
+          piperVoices: PIPER_VOICES,
           ttsApiKey: '',
           ttsApiKeyConfigured: Boolean(config.ttsApiKey),
           ttsApiKeyMasked: maskSecret(config.ttsApiKey),
@@ -1158,8 +1149,20 @@ const server = http.createServer(async (req, res) => {
     if (method === 'POST' && pathname === '/api/config') {
       const body = await readJsonBody(req);
 
-      if (body?.ttsProvider !== undefined && !['textread', 'openai', 'openai-compatible', 'textreadtts-free', 'vieneu'].includes(String(body.ttsProvider))) {
-        sendJson(res, 400, { error: 'Provider TTS phải là textread hoặc openai.' });
+      if (
+        body?.ttsProvider !== undefined &&
+        !['google', 'soundoftext', 'sot', 'piper', 'piper-local', 'local', 'edge', 'edge-neural', 'msedge', 'textread', 'openai', 'openai-compatible', 'textreadtts-free', 'vieneu'].includes(
+          String(body.ttsProvider).trim().toLowerCase()
+        )
+      ) {
+        sendJson(res, 400, { error: 'Provider TTS không hợp lệ.' });
+        return;
+      }
+      if (
+        body?.piperVoice !== undefined &&
+        !PIPER_VOICES.some((v) => v.id === String(body.piperVoice).trim())
+      ) {
+        sendJson(res, 400, { error: 'Giọng Piper Local không hợp lệ.' });
         return;
       }
       if (body?.ttsModel !== undefined && (
@@ -1231,11 +1234,11 @@ const server = http.createServer(async (req, res) => {
       if (typeof body?.ttsSpeaker === 'string') {
         config.ttsSpeaker = body.ttsSpeaker;
       }
+      if (typeof body?.piperVoice === 'string') {
+        config.piperVoice = body.piperVoice.trim();
+      }
       if (typeof body?.ttsProvider === 'string') {
-        const provider = String(body.ttsProvider).toLowerCase();
-        config.ttsProvider = ['openai', 'openai-compatible', 'vieneu'].includes(provider)
-          ? 'openai'
-          : 'textread';
+        config.ttsProvider = normalizeTtsProvider(body.ttsProvider);
       }
       if (typeof body?.ttsEndpoint === 'string') {
         config.ttsEndpoint = body.ttsEndpoint.trim().slice(0, 500);
@@ -1292,6 +1295,9 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         config: {
           ...config,
+          ttsFallbackChain: describeTtsFallbackChain(config.ttsProvider),
+          piperAvailable: isPiperAvailable(config.piperVoice),
+          piperVoices: PIPER_VOICES,
           ttsApiKey: '',
           ttsApiKeyConfigured: Boolean(config.ttsApiKey),
           ttsApiKeyMasked: maskSecret(config.ttsApiKey),
@@ -1354,7 +1360,7 @@ const server = http.createServer(async (req, res) => {
           return;
         }
 
-        const cleanText = sanitizeForSpeech(eventText, 240);
+        const cleanText = sanitizeForSpeech(eventText, config.maxCommentLength);
         if (!cleanText) {
           sendJson(res, 400, { error: 'Nội dung test không hợp lệ.' });
           return;

@@ -412,7 +412,7 @@
       <div class="summary-cell">
         <span class="summary-label">Luồng dữ liệu SSE</span>
         <span id="stat-sse" class="summary-value status-muted">Đang kết nối...</span>
-        <span id="stat-voice" class="summary-sub">VieNeu-TTS v3 Turbo · self-host tiếng Việt</span>
+        <span id="stat-voice" class="summary-sub">Google TTS · tiếng Việt liên tục</span>
       </div>
     </section>
 
@@ -715,15 +715,17 @@
         return bytes.buffer;
       }
 
-      function playAudioBuffer(base64Data, mimeType = 'audio/wav') {
+      function playAudioBuffer(base64Data, mimeType = 'audio/wav', playbackRate = 1) {
         return new Promise((resolve) => {
           const buf = base64ToArrayBuffer(base64Data);
+          const safeRate = Math.max(0.5, Math.min(2, Number(playbackRate) || 1));
           if (playerState.audioCtx && playerState.gainNode) {
             playerState.audioCtx.decodeAudioData(
               buf.slice(0),
               (decoded) => {
                 const src = playerState.audioCtx.createBufferSource();
                 src.buffer = decoded;
+                src.playbackRate.value = safeRate;
                 src.connect(playerState.gainNode);
                 playerState.currentSource = src;
                 src.onended = () => {
@@ -737,6 +739,7 @@
                 const url = URL.createObjectURL(blob);
                 const audio = new Audio(url);
                 audio.volume = getEffectiveGain();
+                audio.playbackRate = safeRate;
                 playerState.currentSource = {
                   stop: () => { audio.pause(); audio.currentTime = 0; },
                 };
@@ -839,8 +842,10 @@
               ? item.audioParts
               : [item.audioBase64 || item.wavBase64].filter(Boolean);
             if (audioParts.length > 0) {
+              const useClientRate = /^(google|soundoftext|textread)/.test(String(item.ttsMode || ''));
+              const rate = useClientRate ? Number(item.ttsSpeed || playerState.snapshot?.ttsSpeed || 1) : 1;
               for (const audioPart of audioParts) {
-                await playAudioBuffer(audioPart, item.audioMime || 'audio/wav');
+                await playAudioBuffer(audioPart, item.audioMime || 'audio/mpeg', rate);
               }
             } else {
               await playFallbackSpeech(item.text);
@@ -871,9 +876,15 @@
           el.statAudio.className = 'summary-value status-ok';
           el.statTtsMode.textContent = snap?.ttsProvider === 'textread'
             ? 'TextReadTTS · miễn phí'
-            : snap?.ttsProvider === 'openai'
-            ? 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x'
-            : 'Web Speech fallback';
+            : snap?.ttsProvider === 'soundoftext'
+              ? 'SoundOfText · tiếng Việt · ' + (snap.ttsSpeed || 1) + 'x'
+              : snap?.ttsProvider === 'piper'
+                ? 'Piper Local Offline · ' + (snap.ttsSpeed || 1) + 'x'
+                : snap?.ttsProvider === 'edge'
+                  ? 'Edge Neural · ' + (snap.ttsVoice || 'vi-VN-HoaiMyNeural') + ' · ' + (snap.ttsSpeed || 1) + 'x'
+                  : snap?.ttsProvider === 'openai'
+                    ? 'OpenAI-compatible · ' + (snap.ttsVoice || 'mặc định') + ' · ' + (snap.ttsSpeed || 1) + 'x'
+                    : 'Google TTS · tiếng Việt liên tục · ' + (snap?.ttsSpeed || 1) + 'x';
         }
 
         if (!snap) return;
@@ -895,9 +906,15 @@
         el.statSpoken.textContent = 'Đã đọc ' + (snap.stats?.spoken || 0) + ' lượt';
         el.statVoice.textContent = snap.ttsProvider === 'textread'
           ? 'TextReadTTS · ' + (snap.ttsSpeaker === 'speaker1' ? 'giọng nữ' : 'giọng nam')
-          : snap.ttsProvider === 'openai'
-          ? 'Giọng: ' + (snap.ttsVoice || 'mặc định') + ' · Tốc độ: ' + (snap.ttsSpeed || 1) + 'x'
-          : 'Giọng trình duyệt tiếng Việt';
+          : snap.ttsProvider === 'soundoftext'
+            ? 'SoundOfText · tiếng Việt'
+            : snap.ttsProvider === 'piper'
+              ? 'Piper Local Offline · ' + (snap.piperVoice || 'vi_VN')
+              : snap.ttsProvider === 'edge'
+                ? 'Edge Neural · ' + (snap.ttsVoice || 'vi-VN-HoaiMyNeural')
+                : snap.ttsProvider === 'openai'
+                  ? 'Giọng: ' + (snap.ttsVoice || 'mặc định') + ' · Tốc độ: ' + (snap.ttsSpeed || 1) + 'x'
+                  : 'Google TTS · tiếng Việt liên tục';
       }
 
       function renderLogs() {
