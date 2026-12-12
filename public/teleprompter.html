@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Teleprompter FPS · TikTok LIVE</title>
+  <meta name="description" content="Màn hình nhắc thoại AI chống chói trên điện thoại khi chơi game FPS toàn màn hình." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-black: #000000;
+      --bg-surface: #0a0a0a;
+      --bg-elevated: #121212;
+      --border-subtle: #222222;
+      --border-strong: #3a3a3a;
+      --text-primary: #f8fafc;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --prompt-yellow: #fde047;
+      --status-ok: #22c55e;
+      --status-warn: #f59e0b;
+      --status-err: #ef4444;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg-black);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overscroll-behavior: none;
+    }
+
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    button, input {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--prompt-yellow);
+      outline-offset: 2px;
+    }
+
+    /* Lock Screen */
+    .lock-screen {
+      min-height: 100dvh;
+      background-color: var(--bg-black);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .lock-card {
+      width: 100%;
+      max-width: 420px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .lock-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--prompt-yellow);
+    }
+
+    .lock-desc {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .lock-error {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background-color: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      font-size: 0.88rem;
+    }
+
+    .lock-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .lock-label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .lock-input {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 14px;
+      background-color: var(--bg-black);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      color: var(--text-primary);
+    }
+
+    .lock-submit {
+      min-height: 48px;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 12px;
+      background-color: var(--prompt-yellow);
+      color: #000000;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+    }
+
+    .lock-submit:active { transform: scale(0.98); }
+
+    /* Main OLED Teleprompter Shell */
+    .app-shell {
+      min-height: 100dvh;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: max(12px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background-color: var(--bg-black);
+    }
+
+    /* Top Status Bar */
+    .status-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 14px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      flex-shrink: 0;
+    }
+
+    .status-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .status-row-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .socket-telemetry {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .telemetry-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background-color: var(--status-warn);
+      flex-shrink: 0;
+    }
+
+    .telemetry-dot.is-online { background-color: var(--status-ok); }
+    .telemetry-dot.is-offline { background-color: var(--status-err); }
+
+    .meta-text {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .clock-display {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+
+    /* Topic & Watchdog Controls Row */
+    .controls-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topic-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 3px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      min-width: 0;
+    }
+
+    .topic-btn {
+      min-height: 36px;
+      padding: 6px 9px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease, color 150ms ease;
+    }
+
+    .topic-btn.is-active {
+      background-color: #1f1f1f;
+      color: var(--prompt-yellow);
+    }
+
+    .watchdog-btn {
+      min-height: 42px;
+      padding: 6px 10px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 150ms ease, color 150ms ease;
+    }
+
+    .watchdog-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    /* Prominent AI Prompt Box */
+    .prompt-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      min-height: 196px;
+      flex-shrink: 0;
+    }
+
+    .prompt-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .prompt-text {
+      margin: 0;
+      font-size: 28px;
+      line-height: 1.35;
+      font-weight: 700;
+      color: var(--prompt-yellow);
+      word-break: break-word;
+      letter-spacing: 0.005em;
+    }
+
+    .prompt-text.is-placeholder {
+      color: var(--prompt-yellow);
+      opacity: 0.82;
+      font-weight: 600;
+    }
+
+    .prompt-error {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background-color: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      font-size: 0.86rem;
+    }
+
+    /* Compact Chat Feed */
+    .chat-panel {
+      flex: 1 1 auto;
+      min-height: 150px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .chat-list {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 4px;
+    }
+
+    .chat-empty {
+      margin: auto 0;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      text-align: center;
+      padding: 16px 8px;
+    }
+
+    .chat-item {
+      display: flex;
+      gap: 8px;
+      font-size: 0.9rem;
+      line-height: 1.38;
+      padding: 6px 8px;
+      background-color: var(--bg-black);
+      border: 1px solid #18181b;
+      border-radius: 8px;
+    }
+
+    .chat-user {
+      font-weight: 700;
+      color: #93c5fd;
+      flex-shrink: 0;
+      max-width: 120px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .chat-msg {
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    /* Bottom Primary CTA */
+    .cta-footer {
+      flex-shrink: 0;
+      padding-top: 2px;
+    }
+
+    .btn-prompt-cta {
+      width: 100%;
+      min-height: 64px;
+      padding: 16px 24px;
+      border: none;
+      border-radius: 14px;
+      background-color: var(--prompt-yellow);
+      color: #000000;
+      font-size: 1.125rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+    }
+
+    .btn-prompt-cta:active { transform: scale(0.98); }
+
+    .btn-prompt-cta:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    @media (min-width: 900px) {
+      .app-shell {
+        padding: 20px 28px;
+        gap: 16px;
+      }
+      .prompt-card {
+        padding: 28px;
+        min-height: 220px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main id="lock-screen" class="lock-screen" aria-labelledby="lock-heading">
+    <section class="lock-card">
+      <h1 id="lock-heading" class="lock-title">Màn hình khóa Teleprompter</h1>
+      <p class="lock-desc">
+        Cần mã xác thực hợp lệ trên URL <span class="mono">?key=...</span> khớp với biến môi trường <span class="mono">TELEPROMPTER_KEY</span> để xem gợi ý AI và gọi trợ lý thoại.
+      </p>
+      <div id="lock-error-box" class="lock-error" role="alert">
+        Đang kiểm tra khóa truy cập...
+      </div>
+      <form id="lock-form" class="lock-form">
+        <label class="lock-label" for="input-teleprompter-key">Nhập mã TELEPROMPTER_KEY</label>
+        <input
+          id="input-teleprompter-key"
+          class="lock-input"
+          type="password"
+          autocomplete="off"
+          placeholder="Nhập mã khóa..."
+          required
+        />
+        <button id="btn-unlock" type="submit" class="lock-submit">Mở khóa Teleprompter</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="teleprompter-app" class="app-shell hidden">
+    <header class="status-bar" aria-label="Trạng thái kết nối và đồng hồ">
+      <div class="status-row-top">
+        <span class="socket-telemetry">
+          <span id="socket-dot" class="telemetry-dot" aria-hidden="true"></span>
+          <span id="socket-label">Đang kết nối Socket...</span>
+        </span>
+        <time id="live-clock" class="clock-display mono" aria-label="Đồng hồ thời gian thực">00:00:00</time>
+      </div>
+      <div class="status-row-sub">
+        <span id="tiktok-label" class="meta-text">TikTok: Chưa kết nối</span>
+        <span id="wakelock-label" class="meta-text">Giữ sáng: Đang bật</span>
+      </div>
+    </header>
+
+    <div class="controls-strip">
+      <div class="topic-group" role="group" aria-label="Chủ đề game FPS">
+        <button type="button" class="topic-btn is-active" data-topic="VALORANT / CS2">VALORANT / CS2</button>
+        <button type="button" class="topic-btn" data-topic="VALORANT">VALORANT</button>
+        <button type="button" class="topic-btn" data-topic="CS2">CS2</button>
+      </div>
+      <button id="btn-watchdog-toggle" type="button" class="watchdog-btn" aria-pressed="false">
+        <span id="watchdog-label" class="mono">Im lặng: 20s</span>
+      </button>
+    </div>
+
+    <section class="prompt-card" aria-labelledby="ai-prompt-heading">
+      <div class="prompt-header">
+        <span id="ai-prompt-heading">Câu nhắc AI cho streamer</span>
+        <span id="prompt-meta" class="mono">Chủ đề: VALORANT / CS2</span>
+      </div>
+      <p id="ai-prompt-text" class="prompt-text is-placeholder" aria-live="polite">
+        Sẵn sàng nhắc thoại FPS. Bấm nút bên dưới hoặc đợi 20 giây im lặng.
+      </p>
+      <div id="ai-error-box" class="prompt-error hidden" role="alert"></div>
+    </section>
+
+    <section class="chat-panel" aria-labelledby="chat-feed-heading">
+      <div class="chat-header">
+        <span id="chat-feed-heading">Chat TikTok gần nhất (tối đa 8 tin)</span>
+        <span id="chat-count" class="mono">0 / 8</span>
+      </div>
+      <div id="chat-list" class="chat-list" aria-live="polite">
+        <div class="chat-empty">Chưa có tin nhắn chat mới.</div>
+      </div>
+    </section>
+
+    <footer class="cta-footer">
+      <button id="btn-manual-prompt" type="button" class="btn-prompt-cta" disabled>
+        ⚡ GỢI Ý CÂU NÓI MỚI
+      </button>
+    </footer>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const lockScreen = document.getElementById('lock-screen');
+      const lockErrorBox = document.getElementById('lock-error-box');
+      const lockForm = document.getElementById('lock-form');
+      const lockInput = document.getElementById('input-teleprompter-key');
+      const appShell = document.getElementById('teleprompter-app');
+
+      const socketDot = document.getElementById('socket-dot');
+      const socketLabel = document.getElementById('socket-label');
+      const tiktokLabel = document.getElementById('tiktok-label');
+      const wakelockLabel = document.getElementById('wakelock-label');
+      const liveClock = document.getElementById('live-clock');
+
+      const topicButtons = Array.from(document.querySelectorAll('.topic-btn'));
+      const btnWatchdogToggle = document.getElementById('btn-watchdog-toggle');
+      const watchdogLabel = document.getElementById('watchdog-label');
+
+      const promptTextEl = document.getElementById('ai-prompt-text');
+      const promptMetaEl = document.getElementById('prompt-meta');
+      const aiErrorBox = document.getElementById('ai-error-box');
+
+      const chatListEl = document.getElementById('chat-list');
+      const chatCountEl = document.getElementById('chat-count');
+      const btnManualPrompt = document.getElementById('btn-manual-prompt');
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const authKey = (urlParams.get('key') || '').trim();
+
+      let isAuthorized = false;
+      let isLoadingPrompt = false;
+      let currentTopic = 'VALORANT / CS2';
+      let watchdogState = { timeoutMs: 20000, armed: false, paused: false, deadlineAt: null };
+      let wakeLockSentinel = null;
+
+      function updateClock() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        liveClock.textContent = `${hh}:${mm}:${ss}`;
+      }
+      updateClock();
+      setInterval(updateClock, 1000);
+
+      function renderWatchdogLabel() {
+        if (watchdogState.paused) {
+          watchdogLabel.textContent = 'Watchdog: Tạm dừng';
+          btnWatchdogToggle.setAttribute('aria-pressed', 'true');
+          return;
+        }
+        btnWatchdogToggle.setAttribute('aria-pressed', 'false');
+        if (watchdogState.armed && watchdogState.deadlineAt) {
+          const secs = Math.max(0, Math.ceil((watchdogState.deadlineAt - Date.now()) / 1000));
+          watchdogLabel.textContent = `Im lặng: ${secs}s`;
+        } else {
+          const baseSecs = Math.round((watchdogState.timeoutMs || 20000) / 1000);
+          watchdogLabel.textContent = `Watchdog: ${baseSecs}s`;
+        }
+      }
+      setInterval(renderWatchdogLabel, 500);
+
+      async function requestScreenWakeLock() {
+        if (!('wakeLock' in navigator) || !isAuthorized) {
+          if (!('wakeLock' in navigator)) {
+            wakelockLabel.textContent = 'Giữ sáng: Không hỗ trợ';
+          }
+          return;
+        }
+        try {
+          if (wakeLockSentinel && !wakeLockSentinel.released) return;
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          wakelockLabel.textContent = 'Giữ sáng: Đang bật';
+          wakeLockSentinel.addEventListener('release', () => {
+            if (document.visibilityState === 'visible') {
+              wakelockLabel.textContent = 'Giữ sáng: Đã nhả';
+            }
+          });
+        } catch {
+          wakelockLabel.textContent = 'Giữ sáng: Chạm để bật';
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && isAuthorized) {
+          void requestScreenWakeLock();
+        }
+      });
+
+      document.addEventListener('pointerdown', () => {
+        if (isAuthorized && (!wakeLockSentinel || wakeLockSentinel.released)) {
+          void requestScreenWakeLock();
+        }
+      }, { passive: true });
+
+      function setSocketUi(status, text) {
+        socketDot.classList.remove('is-online', 'is-offline');
+        if (status === 'online') socketDot.classList.add('is-online');
+        if (status === 'offline') socketDot.classList.add('is-offline');
+        socketLabel.textContent = text;
+      }
+
+      function renderTopicButtons(activeTopic) {
+        currentTopic = activeTopic || 'VALORANT / CS2';
+        for (const btn of topicButtons) {
+          const match = btn.getAttribute('data-topic') === currentTopic;
+          btn.classList.toggle('is-active', match);
+        }
+        if (!promptTextEl.dataset.hasPrompt) {
+          promptMetaEl.textContent = `Chủ đề: ${currentTopic}`;
+        }
+      }
+
+      function renderPrompt(prompt) {
+        if (!prompt || !prompt.text) return;
+        aiErrorBox.classList.add('hidden');
+        promptTextEl.classList.remove('is-placeholder');
+        promptTextEl.dataset.hasPrompt = '1';
+        promptTextEl.textContent = prompt.text;
+        const triggerLabel = prompt.trigger === 'manual' ? 'Thủ công' : 'Tự động 20s';
+        const words = prompt.wordCount ? `${prompt.wordCount} từ` : '';
+        promptMetaEl.textContent = [prompt.topic || currentTopic, triggerLabel, words].filter(Boolean).join(' · ');
+      }
+
+      function renderChats(chats) {
+        const list = Array.isArray(chats) ? chats.slice(-8) : [];
+        chatCountEl.textContent = `${list.length} / 8`;
+        chatListEl.innerHTML = '';
+
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'chat-empty';
+          empty.textContent = 'Chưa có tin nhắn chat mới.';
+          chatListEl.appendChild(empty);
+          return;
+        }
+
+        for (const item of list) {
+          const row = document.createElement('div');
+          row.className = 'chat-item';
+
+          const userSpan = document.createElement('span');
+          userSpan.className = 'chat-user';
+          userSpan.textContent = item.user || 'Khán giả';
+
+          const msgSpan = document.createElement('span');
+          msgSpan.className = 'chat-msg';
+          msgSpan.textContent = item.text || '';
+
+          row.appendChild(userSpan);
+          row.appendChild(msgSpan);
+          chatListEl.appendChild(row);
+        }
+
+        chatListEl.scrollTop = chatListEl.scrollHeight;
+      }
+
+      function renderTikTokStatus(data) {
+        if (!data) return;
+        const st = data.tiktokStatus || 'disconnected';
+        const user = data.tiktokUsername ? `@${data.tiktokUsername}` : '';
+        const viewers = Number(data.viewerCount) || 0;
+        if (st === 'connected') {
+          tiktokLabel.textContent = `TikTok: ${user} · ${viewers} mắt`;
+        } else if (st === 'connecting') {
+          tiktokLabel.textContent = `TikTok: Đang nối ${user}`;
+        } else {
+          tiktokLabel.textContent = 'TikTok: Chưa kết nối';
+        }
+      }
+
+      function updateManualButtonState() {
+        btnManualPrompt.disabled = !isAuthorized || !socket.connected || isLoadingPrompt;
+        btnManualPrompt.textContent = isLoadingPrompt
+          ? '⏳ ĐANG TẠO CÂU NÓI MỚI...'
+          : '⚡ GỢI Ý CÂU NÓI MỚI';
+      }
+
+      function showLockScreen(reasonMessage) {
+        isAuthorized = false;
+        appShell.classList.add('hidden');
+        lockScreen.classList.remove('hidden');
+        lockErrorBox.textContent = reasonMessage || 'Sai hoặc thiếu mã ?key=... để mở khóa Teleprompter.';
+        updateManualButtonState();
+      }
+
+      function showTeleprompterApp() {
+        isAuthorized = true;
+        lockScreen.classList.add('hidden');
+        appShell.classList.remove('hidden');
+        updateManualButtonState();
+        void requestScreenWakeLock();
+      }
+
+      lockForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const entered = lockInput.value.trim();
+        if (!entered) return;
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('key', entered);
+        window.location.assign(nextUrl.toString());
+      });
+
+      const socket = window.io({
+        auth: { key: authKey, role: 'teleprompter' },
+        query: { key: authKey, role: 'teleprompter' },
+        reconnection: true,
+        reconnectionDelay: 1000,
+      });
+
+      socket.on('connect', () => {
+        setSocketUi('online', 'Socket: Đã kết nối');
+        updateManualButtonState();
+      });
+
+      socket.on('disconnect', () => {
+        setSocketUi('offline', 'Socket: Mất kết nối');
+        updateManualButtonState();
+      });
+
+      socket.on('connect_error', () => {
+        setSocketUi('offline', 'Socket: Lỗi kết nối');
+        updateManualButtonState();
+      });
+
+      socket.on('teleprompter:auth', (data) => {
+        if (data && data.authorized) {
+          showTeleprompterApp();
+        } else {
+          showLockScreen(data?.message || 'Sai hoặc thiếu ?key=... hợp lệ.');
+        }
+      });
+
+      socket.on('teleprompter:init', (payload) => {
+        if (!isAuthorized || !payload) return;
+        renderTopicButtons(payload.gameTopic);
+        renderChats(payload.recentChats);
+        renderTikTokStatus(payload);
+        if (payload.currentPrompt) {
+          renderPrompt(payload.currentPrompt);
+        }
+        if (payload.watchdog) {
+          watchdogState = payload.watchdog;
+          renderWatchdogLabel();
+        }
+      });
+
+      socket.on('tiktok:status', (payload) => {
+        if (!isAuthorized) return;
+        renderTikTokStatus(payload);
+      });
+
+      socket.on('tiktok_chat', (payload) => {
+        if (!isAuthorized || !payload) return;
+        renderChats(payload.recentChats);
+      });
+
+      socket.on('teleprompter:topic', (payload) => {
+        if (!isAuthorized || !payload?.gameTopic) return;
+        renderTopicButtons(payload.gameTopic);
+      });
+
+      socket.on('watchdog:status', (snapshot) => {
+        if (!isAuthorized || !snapshot) return;
+        watchdogState = snapshot;
+        renderWatchdogLabel();
+      });
+
+      socket.on('ai_prompt_loading', (payload) => {
+        if (!isAuthorized) return;
+        isLoadingPrompt = Boolean(payload?.loading);
+        updateManualButtonState();
+      });
+
+      socket.on('ai_prompt', (prompt) => {
+        if (!isAuthorized) return;
+        isLoadingPrompt = false;
+        renderPrompt(prompt);
+        updateManualButtonState();
+      });
+
+      socket.on('ai_prompt_error', (payload) => {
+        if (!isAuthorized) return;
+        isLoadingPrompt = false;
+        aiErrorBox.textContent = payload?.error || 'Không thể gọi API AI.';
+        aiErrorBox.classList.remove('hidden');
+        updateManualButtonState();
+      });
+
+      for (const btn of topicButtons) {
+        btn.addEventListener('click', () => {
+          if (!isAuthorized) return;
+          const nextTopic = btn.getAttribute('data-topic') || 'VALORANT / CS2';
+          renderTopicButtons(nextTopic);
+          socket.emit('set_topic', { gameTopic: nextTopic });
+        });
+      }
+
+      btnWatchdogToggle.addEventListener('click', () => {
+        if (!isAuthorized) return;
+        socket.emit('toggle_watchdog', { paused: !watchdogState.paused });
+      });
+
+      btnManualPrompt.addEventListener('click', () => {
+        if (!isAuthorized || isLoadingPrompt || !socket.connected) return;
+        aiErrorBox.classList.add('hidden');
+        isLoadingPrompt = true;
+        updateManualButtonState();
+        socket.emit('manual_prompt', { gameTopic: currentTopic }, (ack) => {
+          isLoadingPrompt = false;
+          if (ack && !ack.ok && ack.error) {
+            aiErrorBox.textContent = ack.error;
+            aiErrorBox.classList.remove('hidden');
+          }
+          updateManualButtonState();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

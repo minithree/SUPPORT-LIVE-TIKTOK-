@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OBS Overlay · TikTok LIVE</title>
+  <meta name="description" content="Overlay nền trong suốt cho OBS / TikTok LIVE Studio với hàng đợi ưu tiên Gift và TTS tiếng Việt." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --card-bg: rgba(9, 13, 22, 0.90);
+      --border-default: rgba(148, 163, 184, 0.28);
+      --border-gift: rgba(250, 204, 21, 0.65);
+      --border-donate: rgba(52, 211, 153, 0.65);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --accent-gift: #fde047;
+      --accent-donate: #34d399;
+      --accent-chat: #7dd3fc;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      background-color: transparent !important;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .stage {
+      width: 100%;
+      height: 100%;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    .stage.is-top {
+      justify-content: flex-start;
+    }
+
+    .alert-card {
+      max-width: 560px;
+      min-width: 280px;
+      padding: 16px 20px;
+      border-radius: 14px;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-default);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .alert-card.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .alert-card.type-gift {
+      border-color: var(--border-gift);
+    }
+
+    .alert-card.type-donate {
+      border-color: var(--border-donate);
+    }
+
+    .alert-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .alert-kind {
+      color: var(--accent-chat);
+    }
+
+    .alert-card.type-gift .alert-kind {
+      color: var(--accent-gift);
+    }
+
+    .alert-card.type-donate .alert-kind {
+      color: var(--accent-donate);
+    }
+
+    .alert-sep {
+      color: #64748b;
+    }
+
+    .alert-user {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .alert-body {
+      margin: 0;
+      font-size: 1.15rem;
+      line-height: 1.4;
+      font-weight: 600;
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    .audio-unlock-hint {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background-color: rgba(9, 13, 22, 0.92);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      color: #fde047;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      pointer-events: auto;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .alert-card { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <button id="btn-audio-unlock" type="button" class="audio-unlock-hint hidden">
+    Bấm 1 lần để bật âm thanh Overlay
+  </button>
+
+  <main id="overlay-stage" class="stage">
+    <article id="alert-card" class="alert-card" aria-live="polite" aria-atomic="true">
+      <div class="alert-meta">
+        <span id="alert-kind" class="alert-kind">BÌNH LUẬN</span>
+        <span class="alert-sep" aria-hidden="true">·</span>
+        <span id="alert-user" class="alert-user">Khán giả</span>
+      </div>
+      <p id="alert-body" class="alert-body"></p>
+    </article>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const stage = document.getElementById('overlay-stage');
+      const card = document.getElementById('alert-card');
+      const kindEl = document.getElementById('alert-kind');
+      const userEl = document.getElementById('alert-user');
+      const bodyEl = document.getElementById('alert-body');
+      const unlockBtn = document.getElementById('btn-audio-unlock');
+
+      if (params.get('pos') === 'top') {
+        stage.classList.add('is-top');
+      }
+
+      const queue = [];
+      let seqCounter = 0;
+      let isPlaying = false;
+      let audioCtx = null;
+
+      function getPriority(type) {
+        if (type === 'donate') return 0;
+        if (type === 'gift') return 1;
+        return 2;
+      }
+
+      function enqueueAlert(item) {
+        if (!item) return;
+        const type = String(item.type || 'chat').toLowerCase();
+        const rawText = String(item.rawText || item.text || '').replace(/\s+/g, ' ').trim();
+        if (type === 'chat' && Array.from(rawText).length < 2) {
+          return;
+        }
+        queue.push({
+          ...item,
+          type,
+          priority: typeof item.priority === 'number' ? item.priority : getPriority(type),
+          seq: ++seqCounter,
+        });
+        queue.sort((a, b) => (a.priority - b.priority) || (a.seq - b.seq));
+        void drainQueue();
+      }
+
+      function getAudioContext() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function base64ToArrayBuffer(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes.buffer;
+      }
+
+      async function playAudioPart(base64, mime, speed) {
+        const ctx = getAudioContext();
+        if (ctx) {
+          try {
+            if (ctx.state === 'suspended') await ctx.resume();
+            const buf = base64ToArrayBuffer(base64);
+            const decoded = await ctx.decodeAudioData(buf);
+            await new Promise((resolve) => {
+              const src = ctx.createBufferSource();
+              src.buffer = decoded;
+              src.playbackRate.value = Math.max(0.5, Math.min(2.5, Number(speed) || 1));
+              src.connect(ctx.destination);
+              src.onended = resolve;
+              src.start(0);
+            });
+            return true;
+          } catch {
+            // Fall through to HTMLAudioElement
+          }
+        }
+
+        return new Promise((resolve) => {
+          const audio = new Audio(`data:${mime || 'audio/mpeg'};base64,${base64}`);
+          audio.playbackRate = Math.max(0.5, Math.min(2.5, Number(speed) || 1));
+          audio.onended = () => resolve(true);
+          audio.onerror = () => resolve(false);
+          audio.play().catch((err) => {
+            if (err && err.name === 'NotAllowedError') {
+              unlockBtn.classList.remove('hidden');
+            }
+            resolve(false);
+          });
+        });
+      }
+
+      function speakWithBrowserFallback(text, speed) {
+        return new Promise((resolve) => {
+          if (!('speechSynthesis' in window) || !text) {
+            resolve(false);
+            return;
+          }
+          try {
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = 'vi-VN';
+            utter.rate = Math.max(0.6, Math.min(2.0, Number(speed) || 1));
+            const voices = window.speechSynthesis.getVoices();
+            const viVoice = voices.find((v) => String(v.lang || '').toLowerCase().startsWith('vi'));
+            if (viVoice) utter.voice = viVoice;
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              resolve(true);
+            };
+            utter.onend = finish;
+            utter.onerror = finish;
+            setTimeout(finish, 9000);
+            window.speechSynthesis.speak(utter);
+          } catch {
+            resolve(false);
+          }
+        });
+      }
+
+      function showAlertCard(item) {
+        card.classList.remove('type-gift', 'type-donate', 'type-chat');
+        card.classList.add(`type-${item.type}`);
+
+        if (item.type === 'gift') {
+          kindEl.textContent = 'QUÀ TẶNG';
+        } else if (item.type === 'donate') {
+          kindEl.textContent = 'DONATE';
+        } else {
+          kindEl.textContent = 'BÌNH LUẬN';
+        }
+
+        userEl.textContent = item.user || 'Khán giả';
+        bodyEl.textContent = item.text || '';
+        card.classList.add('is-visible');
+      }
+
+      function hideAlertCard() {
+        card.classList.remove('is-visible');
+      }
+
+      async function drainQueue() {
+        if (isPlaying) return;
+        isPlaying = true;
+
+        try {
+          while (queue.length > 0) {
+            const item = queue.shift();
+            if (!item) continue;
+
+            showAlertCard(item);
+            const startedAt = Date.now();
+            const parts = Array.isArray(item.audioParts) ? item.audioParts.filter(Boolean) : [];
+            let played = false;
+
+            if (parts.length > 0) {
+              for (const part of parts) {
+                const ok = await playAudioPart(part, item.audioMime || 'audio/mpeg', item.ttsSpeed || 1);
+                if (ok) played = true;
+              }
+            }
+
+            if (!played) {
+              await speakWithBrowserFallback(item.text, item.ttsSpeed || 1);
+            }
+
+            const elapsed = Date.now() - startedAt;
+            const minDisplayMs = item.type === 'gift' || item.type === 'donate' ? 3500 : 2500;
+            const tailPause = Math.max(800, minDisplayMs - elapsed);
+            await new Promise((r) => setTimeout(r, tailPause));
+            hideAlertCard();
+            await new Promise((r) => setTimeout(r, 240));
+          }
+        } finally {
+          isPlaying = false;
+        }
+      }
+
+      unlockBtn.addEventListener('click', () => {
+        const ctx = getAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        unlockBtn.classList.add('hidden');
+      });
+
+      const socket = window.io({
+        auth: { role: 'overlay' },
+        query: { role: 'overlay' },
+        reconnection: true,
+        reconnectionDelay: 1000,
+      });
+
+      socket.on('overlay_alert', (payload) => {
+        enqueueAlert(payload);
+      });
+    })();
+  </script>
+</body>
+</html>

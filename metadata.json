@@ -1,6 +1,8 @@
 {
-  "name": "TikTok LIVE Voice Studio",
-  "description": "Web app đọc sự kiện TikTok LIVE và Webhook Donate bằng VieNeu TTS tiếng Việt tự host.",
+  "name": "TikTok LIVE FPS Teleprompter & Overlay",
+  "description": "Ứng dụng web Node.js gồm màn hình nhắc thoại AI cho điện thoại và Overlay TTS tiếng Việt nền trong suốt cho OBS / TikTok LIVE Studio.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

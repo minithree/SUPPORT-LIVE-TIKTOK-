@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TikTok LIVE FPS Teleprompter &amp; Overlay</title>
+  <meta name="description" content="Bảng điều khiển kết nối TikTok LIVE, mở Teleprompter trên điện thoại và Overlay OBS." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #090d16;
+      --bg-surface: #111827;
+      --border-hairline: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --accent-yellow: #fde047;
+      --accent-sky: #38bdf8;
+      --accent-red: #ef4444;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    a { color: inherit; text-decoration: none; }
+    button, input { font-family: inherit; font-size: inherit; color: inherit; }
+
+    button:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent-yellow);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      border-bottom: 1px solid var(--border-hairline);
+      background-color: rgba(9, 13, 22, 0.92);
+    }
+
+    .topbar-inner {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    .brand-mark {
+      font-size: 1.05rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topnav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
+    .topnav a {
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .topnav a:hover { color: var(--text-primary); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background-color: #161f31;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      background-color: var(--accent-yellow);
+      border-color: var(--accent-yellow);
+      color: #000000;
+    }
+
+    .btn-danger {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 28px 24px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+
+    .panel-desc {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-secondary);
+    }
+
+    .field-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .input {
+      flex: 1 1 200px;
+      min-height: 42px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background-color: #0d1320;
+    }
+
+    .status-line {
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .url-box {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background-color: #0d1320;
+      border: 1px solid var(--border-hairline);
+      font-size: 0.85rem;
+      word-break: break-all;
+    }
+
+    @media (max-width: 820px) {
+      .container { grid-template-columns: 1fr; }
+      .topnav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand-mark">TikTok FPS Teleprompter</a>
+      <nav class="topnav" aria-label="Điều hướng">
+        <a href="/teleprompter.html">Teleprompter ĐT</a>
+        <a href="/overlay.html">Overlay OBS</a>
+      </nav>
+      <a href="/overlay.html" class="btn btn-primary">Mở Overlay</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel" aria-labelledby="connect-heading">
+      <h1 id="connect-heading" class="panel-title">Kết nối TikTok LIVE</h1>
+      <p class="panel-desc">Nhập username TikTok đang phát LIVE để đẩy chat về điện thoại và đọc quà/bình luận trên OBS.</p>
+      <form id="form-connect" class="field-row">
+        <input id="input-username" class="input" type="text" placeholder="vd: streamer_vn" autocomplete="off" />
+        <button type="submit" class="btn btn-primary">Kết nối</button>
+        <button id="btn-disconnect" type="button" class="btn btn-danger">Ngắt</button>
+      </form>
+      <div id="status-text" class="status-line mono">Đang tải trạng thái...</div>
+      <div class="field-row">
+        <button id="btn-test-chat" type="button" class="btn">Test Chat FPS</button>
+        <button id="btn-test-gift" type="button" class="btn">Test Gift (x3 Hoa hồng)</button>
+      </div>
+      <div id="test-feedback" class="status-line"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="links-heading">
+      <h2 id="links-heading" class="panel-title">Đường dẫn sử dụng</h2>
+      <div>
+        <div class="status-line">1. Điện thoại đặt trên bàn (thêm ?key=TELEPROMPTER_KEY):</div>
+        <div id="url-teleprompter" class="url-box mono">/teleprompter.html?key=YOUR_KEY</div>
+      </div>
+      <div>
+        <div class="status-line">2. Browser Source trên OBS / TikTok LIVE Studio:</div>
+        <div id="url-overlay" class="url-box mono">/overlay.html</div>
+      </div>
+      <div class="field-row">
+        <a href="/teleprompter.html" class="btn">Mở Teleprompter</a>
+        <a href="/overlay.html" class="btn">Mở Overlay</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const origin = window.location.origin;
+      document.getElementById('url-teleprompter').textContent = `${origin}/teleprompter.html?key=YOUR_KEY`;
+      document.getElementById('url-overlay').textContent = `${origin}/overlay.html`;
+
+      const statusText = document.getElementById('status-text');
+      const feedbackEl = document.getElementById('test-feedback');
+      const usernameInput = document.getElementById('input-username');
+
+      async function refreshHealth() {
+        try {
+          const res = await fetch('/api/health');
+          const data = await res.json();
+          statusText.textContent = `TikTok: ${data.tiktokStatus}${data.tiktokUsername ? ` (@${data.tiktokUsername})` : ''} · ĐT: ${data.teleprompterClients} · OBS: ${data.overlayClients}`;
+        } catch {
+          statusText.textContent = 'Không kiểm tra được trạng thái máy chủ.';
+        }
+      }
+      void refreshHealth();
+      setInterval(refreshHealth, 4000);
+
+      document.getElementById('form-connect').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        feedbackEl.textContent = 'Đang kết nối TikTok LIVE...';
+        const res = await fetch('/api/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: usernameInput.value }),
+        });
+        const data = await res.json();
+        feedbackEl.textContent = res.ok ? `Đã kết nối @${data.tiktokUsername}` : (data.error || 'Lỗi kết nối.');
+        void refreshHealth();
+      });
+
+      document.getElementById('btn-disconnect').addEventListener('click', async () => {
+        await fetch('/api/disconnect', { method: 'POST' });
+        feedbackEl.textContent = 'Đã ngắt kết nối TikTok LIVE.';
+        void refreshHealth();
+      });
+
+      document.getElementById('btn-test-chat').addEventListener('click', async () => {
+        const res = await fetch('/api/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'chat', user: 'Minh Khôi', text: 'Round này mua Vandal hay Phantom anh?' }),
+        });
+        feedbackEl.textContent = res.ok ? 'Đã gửi sự kiện chat mẫu tới Teleprompter & Overlay.' : 'Lỗi gửi test.';
+      });
+
+      document.getElementById('btn-test-gift').addEventListener('click', async () => {
+        const res = await fetch('/api/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'gift', user: 'Hải Đăng', giftName: 'Hoa hồng', repeatCount: 3 }),
+        });
+        feedbackEl.textContent = res.ok ? 'Đã gửi sự kiện quà tặng ưu tiên tới Overlay.' : 'Lỗi gửi test.';
+      });
+    })();
+  </script>
+</body>
+</html>
