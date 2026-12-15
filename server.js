@@ -14,7 +14,11 @@ import {
   pushRecentChat,
   verifyTeleprompterKey,
 } from './lib/teleprompter.js';
-import { DEFAULT_GAME_TOPIC, generateFpsTeleprompterLine } from './lib/llmPrompt.js';
+import {
+  DEFAULT_GAME_TOPIC,
+  DEFAULT_OPENROUTER_MODEL,
+  generateFpsTeleprompterLine,
+} from './lib/llmPrompt.js';
 import { synthesizeGoogleTts } from './lib/googleTts.js';
 import { synthesizeSoundOfText } from './lib/soundOfTextTts.js';
 import { DEFAULT_PIPER_VOICE, PIPER_VOICES, synthesizePiperLocal } from './lib/piperTts.js';
@@ -121,6 +125,10 @@ const DEFAULT_CONFIG = {
   liveReminderIntervalMin: 10,
   liveReminderText: 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!',
   bannedWords: [...DEFAULT_BANNED_WORDS],
+  teleprompterLlmProvider: ['openrouter', 'gemini', 'auto'].includes(String(process.env.LLM_PROVIDER || 'auto').trim().toLowerCase())
+    ? String(process.env.LLM_PROVIDER || 'auto').trim().toLowerCase()
+    : 'auto',
+  teleprompterOpenRouterModel: String(process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL).trim() || DEFAULT_OPENROUTER_MODEL,
 };
 
 function sanitizeGiftsMap(raw) {
@@ -202,6 +210,14 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     liveReminderIntervalMin: Number.isFinite(rawInterval) ? Math.max(5, Math.min(120, Math.round(rawInterval))) : 10,
     liveReminderText: String(raw?.liveReminderText ?? base.liveReminderText).replace(/\s+/g, ' ').trim().slice(0, 220) || DEFAULT_CONFIG.liveReminderText,
     bannedWords: rawBanned.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 200),
+    teleprompterLlmProvider: ['auto', 'openrouter', 'gemini'].includes(
+      String(raw?.teleprompterLlmProvider ?? base.teleprompterLlmProvider ?? 'auto').trim().toLowerCase()
+    )
+      ? String(raw?.teleprompterLlmProvider ?? base.teleprompterLlmProvider ?? 'auto').trim().toLowerCase()
+      : 'auto',
+    teleprompterOpenRouterModel: String(
+      raw?.teleprompterOpenRouterModel ?? base.teleprompterOpenRouterModel ?? DEFAULT_OPENROUTER_MODEL
+    ).trim().slice(0, 140) || DEFAULT_OPENROUTER_MODEL,
   };
 }
 
@@ -239,6 +255,8 @@ function toPublicConfig() {
     ttsApiKeyConfigured: Boolean(key),
     ttsApiKeyMasked: maskSecret(key),
     ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
+    openrouterConfigured: Boolean(String(process.env.OPENROUTER_API_KEY || '').trim()),
+    geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
   };
 }
 
@@ -667,6 +685,8 @@ async function triggerAiPrompt({ trigger = 'watchdog', gameTopic = currentGameTo
       recentChats,
       gameTopic,
       trigger,
+      llmProvider: activeConfig.teleprompterLlmProvider,
+      openrouterModel: activeConfig.teleprompterOpenRouterModel,
     });
     currentAiPrompt = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -992,6 +1012,8 @@ io.on('connection', (socket) => {
     recentChats,
     currentPrompt: currentAiPrompt,
     gameTopic: currentGameTopic,
+    aiModel: activeConfig.teleprompterOpenRouterModel,
+    aiProvider: activeConfig.teleprompterLlmProvider,
     tiktokStatus: state.tiktokStatus,
     tiktokUsername: state.tiktokUsername,
     viewerCount: state.viewerCount,
@@ -1169,6 +1191,10 @@ app.post('/api/config', (req, res) => {
     runtimeTtsApiKey = body.ttsApiKey.trim();
   }
   scheduleLiveReminder();
+  io.to('teleprompter_authed').emit('teleprompter:model', {
+    aiModel: activeConfig.teleprompterOpenRouterModel,
+    aiProvider: activeConfig.teleprompterLlmProvider,
+  });
   broadcastStatus();
   res.json({ ok: true, config: toPublicConfig() });
 });

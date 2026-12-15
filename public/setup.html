@@ -840,6 +840,25 @@
             </div>
           </div>
 
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="select-teleprompter-llm-provider">AI nhắc thoại FPS (Teleprompter)</label>
+              <select id="select-teleprompter-llm-provider">
+                <option value="auto">Tự động (ưu tiên OpenRouter DeepSeek)</option>
+                <option value="openrouter">OpenRouter (DeepSeek)</option>
+                <option value="gemini">Google Gemini</option>
+              </select>
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-teleprompter-openrouter-model">Model OpenRouter nhắc thoại FPS</label>
+              <input id="input-teleprompter-openrouter-model" class="input mono" type="text" list="teleprompter-model-options" value="deepseek/deepseek-v4.1-flash-1214" />
+              <datalist id="teleprompter-model-options">
+                <option value="deepseek/deepseek-v4.1-flash-1214"></option>
+                <option value="google/gemini-2.0-flash-001"></option>
+              </datalist>
+            </div>
+          </div>
+
           <div class="notice notice-info">
             <strong>Đọc liên tục &amp; tự dự phòng 6 nguồn:</strong> Google TTS, SoundOfText, Piper Local (chạy offline trên máy chủ), Edge Neural và OpenAI-compatible đều đọc liền mạch theo dấu câu.
             Nếu nguồn chính bận hoặc mất mạng với nguồn ngoài, hệ thống tự chuyển qua các nguồn miễn phí khác và cuối cùng là Piper Local offline.
@@ -1055,6 +1074,8 @@
         maxCommentValue: document.getElementById('max-comment-value'),
         selectFilterMode: document.getElementById('select-filter-mode'),
         selectReadUsername: document.getElementById('select-read-username'),
+        selectTeleprompterLlmProvider: document.getElementById('select-teleprompter-llm-provider'),
+        inputTeleprompterOpenRouterModel: document.getElementById('input-teleprompter-openrouter-model'),
         inputFallbackChain: document.getElementById('input-fallback-chain'),
         textareaBannedWords: document.getElementById('textarea-banned-words'),
         configFeedback: document.getElementById('config-feedback'),
@@ -1621,6 +1642,14 @@
             el.rangeMaxComment.value = String(cfg.maxCommentLength || 240);
             el.maxCommentValue.textContent = (cfg.maxCommentLength || 240) + ' ký tự';
             el.selectReadUsername.value = cfg.readUsername === false ? 'false' : 'true';
+            if (el.selectTeleprompterLlmProvider) {
+              el.selectTeleprompterLlmProvider.value = ['auto', 'openrouter', 'gemini'].includes(cfg.teleprompterLlmProvider)
+                ? cfg.teleprompterLlmProvider
+                : 'auto';
+            }
+            if (el.inputTeleprompterOpenRouterModel) {
+              el.inputTeleprompterOpenRouterModel.value = cfg.teleprompterOpenRouterModel || 'deepseek/deepseek-v4.1-flash-1214';
+            }
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
               ? cfg.bannedWords.join(', ')
               : '';
@@ -1767,6 +1796,10 @@
             liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
             liveReminderText: el.inputReminderText.value.trim(),
             readUsername: el.selectReadUsername.value === 'true',
+            teleprompterLlmProvider: el.selectTeleprompterLlmProvider ? el.selectTeleprompterLlmProvider.value : 'auto',
+            teleprompterOpenRouterModel: el.inputTeleprompterOpenRouterModel
+              ? (el.inputTeleprompterOpenRouterModel.value.trim() || 'deepseek/deepseek-v4.1-flash-1214')
+              : 'deepseek/deepseek-v4.1-flash-1214',
             bannedWords,
           };
           await apiFetch('/api/config', {

@@ -293,8 +293,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      font-size: 0.82rem;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      font-size: 0.8rem;
       color: var(--text-secondary);
     }
 
@@ -493,7 +494,7 @@
     <section class="prompt-card" aria-labelledby="ai-prompt-heading">
       <div class="prompt-header">
         <span id="ai-prompt-heading">Câu nhắc AI cho streamer</span>
-        <span id="prompt-meta" class="mono">Chủ đề: VALORANT / CS2</span>
+        <span id="prompt-meta" class="mono">Chủ đề: VALORANT / CS2 · deepseek/deepseek-v4.1-flash-1214</span>
       </div>
       <p id="ai-prompt-text" class="prompt-text is-placeholder" aria-live="polite">
         Sẵn sàng nhắc thoại FPS. Bấm nút bên dưới hoặc đợi 20 giây im lặng.
@@ -551,6 +552,7 @@
       let isAuthorized = false;
       let isLoadingPrompt = false;
       let currentTopic = 'VALORANT / CS2';
+      let currentAiModel = 'deepseek/deepseek-v4.1-flash-1214';
       let watchdogState = { timeoutMs: 20000, armed: false, paused: false, deadlineAt: null };
       let wakeLockSentinel = null;
 
@@ -628,7 +630,7 @@
           btn.classList.toggle('is-active', match);
         }
         if (!promptTextEl.dataset.hasPrompt) {
-          promptMetaEl.textContent = `Chủ đề: ${currentTopic}`;
+          promptMetaEl.textContent = `Chủ đề: ${currentTopic} · ${currentAiModel}`;
         }
       }
 
@@ -640,7 +642,8 @@
         promptTextEl.textContent = prompt.text;
         const triggerLabel = prompt.trigger === 'manual' ? 'Thủ công' : 'Tự động 20s';
         const words = prompt.wordCount ? `${prompt.wordCount} từ` : '';
-        promptMetaEl.textContent = [prompt.topic || currentTopic, triggerLabel, words].filter(Boolean).join(' · ');
+        const modelLabel = prompt.model || currentAiModel;
+        promptMetaEl.textContent = [prompt.topic || currentTopic, modelLabel, triggerLabel, words].filter(Boolean).join(' · ');
       }
 
       function renderChats(chats) {
@@ -754,6 +757,7 @@
 
       socket.on('teleprompter:init', (payload) => {
         if (!isAuthorized || !payload) return;
+        if (payload.aiModel) currentAiModel = payload.aiModel;
         renderTopicButtons(payload.gameTopic);
         renderChats(payload.recentChats);
         renderTikTokStatus(payload);
@@ -763,6 +767,14 @@
         if (payload.watchdog) {
           watchdogState = payload.watchdog;
           renderWatchdogLabel();
+        }
+      });
+
+      socket.on('teleprompter:model', (payload) => {
+        if (!isAuthorized || !payload?.aiModel) return;
+        currentAiModel = payload.aiModel;
+        if (!promptTextEl.dataset.hasPrompt) {
+          promptMetaEl.textContent = `Chủ đề: ${currentTopic} · ${currentAiModel}`;
         }
       });
 

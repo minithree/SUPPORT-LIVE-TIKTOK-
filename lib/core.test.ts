@@ -7,6 +7,7 @@ import {
   verifyTeleprompterKey,
 } from './teleprompter.js';
 import {
+  DEFAULT_OPENROUTER_MODEL,
   buildFpsPromptContext,
   clampPromptWords,
   generateFpsTeleprompterLine,
@@ -109,7 +110,12 @@ test('SilenceWatchdog resets on chat activity and triggers onSilence when silent
   watchdog.disarm();
 });
 
-test('FPS LLM prompt clamps output under 25 words and supports Gemini and OpenRouter', async () => {
+test('FPS LLM prompt defaults to deepseek/deepseek-v4.1-flash-1214, strips <think>, clamps < 25 words, and supports OpenRouter + Gemini', async () => {
+  assert.equal(DEFAULT_OPENROUTER_MODEL, 'deepseek/deepseek-v4.1-flash-1214');
+
+  const withThink = '<think>Phân tích bối cảnh chat...\nNên nói ngắn.</think>\nAnh em chuẩn bị flash A rồi đẩy thẳng luôn nhé!';
+  assert.equal(clampPromptWords(withThink), 'Anh em chuẩn bị flash A rồi đẩy thẳng luôn nhé!');
+
   const longReply = 'Anh em ơi hôm nay bắn VALORANT map Ascent căng quá luôn đó mọi người nhớ thả tim và follow kênh ủng hộ mình thêm nhiều kèo clutch nhé!';
   const clamped = clampPromptWords(longReply);
   assert.ok(clamped.split(/\s+/).length < 25);
@@ -144,20 +150,33 @@ test('FPS LLM prompt clamps output under 25 words and supports Gemini and OpenRo
   assert.ok(geminiResult.wordCount < 25);
   assert.ok(!geminiResult.text.startsWith('"'));
 
+  let requestedModel = '';
   const openRouterResult = await generateFpsTeleprompterLine({
     recentChats: [{ user: 'Huy', text: 'Peek mid đi bro' }],
     gameTopic: 'CS2',
     trigger: 'watchdog',
-    llmProvider: 'openrouter',
+    llmProvider: 'auto',
     openrouterApiKey: 'or-test-key',
-    fetchImpl: async () => new Response(
-      JSON.stringify({
-        choices: [{ message: { content: 'Round này smoke mid xong đẩy thẳng luôn nha Huy ơi!' } }],
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    ),
+    geminiClient: {
+      models: {
+        generateContent: async () => ({ text: 'Fallback gemini' }),
+      },
+    },
+    fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body || '{}'));
+      requestedModel = parsed.model;
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '<think>reasoning</think>Round này smoke mid xong đẩy thẳng luôn nha Huy ơi!' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
   });
   assert.equal(openRouterResult.provider, 'openrouter');
+  assert.equal(openRouterResult.model, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(requestedModel, 'deepseek/deepseek-v4.1-flash-1214');
+  assert.equal(openRouterResult.text, 'Round này smoke mid xong đẩy thẳng luôn nha Huy ơi!');
   assert.ok(openRouterResult.wordCount < 25);
 });
 
