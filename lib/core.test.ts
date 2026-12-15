@@ -19,6 +19,11 @@ import {
   extractTikTokUser,
   extractViewerCount,
 } from './tiktokPayload.js';
+import { filterChatText, DEFAULT_BANNED_WORDS } from './textFilter.js';
+import { synthesizeWithFallback, getTtsFallbackOrder } from './ttsRouter.js';
+import { splitContinuousByPunctuation } from './msedgeTts.js';
+import { normalizeMyInstantsUrl, detectUploadedAudioType } from './myinstants.js';
+import { verifyWebhookRequest } from './auth.js';
 
 test('Teleprompter auth enforces TELEPROMPTER_KEY, chat buffer keeps 8 items, and overlay filters < 2 chars', () => {
   assert.equal(verifyTeleprompterKey('secret123', '').authorized, false);
@@ -205,3 +210,45 @@ test('TikTok payload extractors support v2 protobuf and v1 legacy shapes', () =>
   });
   assert.equal(extractViewerCount({ total: 142 }), 142);
 });
+
+test('Đọc Live Vietnamese text filter, continuous punctuation chunking, and TTS fallback chain work together', async () => {
+  const blocked = filterChatText('Đừng s.c.a.m nữa nhé', DEFAULT_BANNED_WORDS, 'skip');
+  assert.equal(blocked.allowed, false);
+
+  const masked = filterChatText('Thằng scam này', DEFAULT_BANNED_WORDS, 'mask');
+  assert.equal(masked.allowed, true);
+  assert.ok(masked.filteredText.includes('***'));
+
+  const clean = filterChatText('Hôm nay live vui quá mọi người ơi!', DEFAULT_BANNED_WORDS, 'skip');
+  assert.equal(clean.allowed, true);
+
+  const longText = 'Câu một rất dài để kiểm tra cách ngắt theo dấu câu tự nhiên khi đọc live trên kênh. Câu hai tiếp tục giữ mạch đọc liên tục không bị ngắt quãng giữa chừng.';
+  const parts = splitContinuousByPunctuation(longText, 120);
+  assert.equal(parts.length, 2);
+  assert.ok(parts[0].endsWith('.'));
+
+  assert.deepEqual(getTtsFallbackOrder('google'), ['google', 'soundoftext', 'piper', 'edge', 'textread']);
+
+  const synth = await synthesizeWithFallback({
+    provider: 'google',
+    text: 'Cảm ơn mọi người đã ủng hộ!',
+    handlers: {
+      google: async () => { throw new Error('Google 429'); },
+      soundoftext: async () => ({ audioParts: ['SUQzBA=='], audioMime: 'audio/mpeg' }),
+    },
+  });
+  assert.equal(synth.usedProvider, 'soundoftext');
+  assert.equal(synth.ttsMode, 'soundoftext-fallback');
+  assert.ok(synth.fallbackNotice?.includes('Google TTS'));
+
+  assert.equal(normalizeMyInstantsUrl('https://www.myinstants.com/en/instant/10-diem-64132/').isInstantPage, true);
+  assert.throws(() => normalizeMyInstantsUrl('https://evil.example.com/sound.mp3'));
+  assert.equal(
+    detectUploadedAudioType({ fileName: 'test.wav', buffer: Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'binary') }).ext,
+    'wav'
+  );
+  assert.equal(verifyWebhookRequest('', ''), true);
+  assert.equal(verifyWebhookRequest('wrong', 'topsecret'), false);
+  assert.equal(verifyWebhookRequest('topsecret', 'topsecret'), true);
+});
+

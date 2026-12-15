@@ -1,10 +1,13 @@
 import 'dotenv/config';
-import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
+import { verifyWebhookRequest, maskSecret } from './lib/auth.js';
 import {
   SilenceWatchdog,
   isOverlayMessageValid,
@@ -13,7 +16,26 @@ import {
 } from './lib/teleprompter.js';
 import { DEFAULT_GAME_TOPIC, generateFpsTeleprompterLine } from './lib/llmPrompt.js';
 import { synthesizeGoogleTts } from './lib/googleTts.js';
+import { synthesizeSoundOfText } from './lib/soundOfTextTts.js';
+import { DEFAULT_PIPER_VOICE, PIPER_VOICES, synthesizePiperLocal } from './lib/piperTts.js';
+import { DEFAULT_EDGE_VOICE, synthesizeEdgeNeural } from './lib/msedgeTts.js';
+import { synthesizeTextRead } from './lib/textreadTts.js';
+import { synthesizeOpenAiCompatible } from './lib/openaiTts.js';
+import { describeTtsFallbackChain, normalizeTtsProvider, synthesizeWithFallback } from './lib/ttsRouter.js';
 import { PRIORITY_LABELS, PrioritySpeechQueue, sanitizeForSpeech } from './lib/priorityQueue.js';
+import { DEFAULT_BANNED_WORDS, filterChatText } from './lib/textFilter.js';
+import {
+  MAX_SFX_ITEMS,
+  clampSfxVolume,
+  deleteUploadedSfxFile,
+  fetchMyInstantsAudio,
+  getServerStorageInfo,
+  loadSoundEffectsStore,
+  resolveMyInstantsSound,
+  saveSoundEffectsStore,
+  saveUploadedSfxFile,
+  toPublicSoundEffect,
+} from './lib/myinstants.js';
 import {
   extractTikTokComment,
   extractTikTokGift,
@@ -24,10 +46,19 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const DATA_DIR = path.resolve(__dirname, 'data');
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+const GIFTS_PATH = path.join(DATA_DIR, 'gifts_vi.json');
+const SFX_STORE_PATH = path.join(DATA_DIR, 'sfx.json');
+const SFX_UPLOADS_DIR = path.join(DATA_DIR, 'sfx_uploads');
+const SFX_CACHE_DIR = path.join(DATA_DIR, 'sfx_cache');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const WATCHDOG_TIMEOUT_MS = Math.max(3000, Number(process.env.SILENCE_WATCHDOG_MS) || 20000);
+const FOLLOW_COOLDOWN_MS = 5 * 60 * 1000;
+const MEMBER_COOLDOWN_MS = 10 * 60 * 1000;
+const MEMBER_BATCH_WINDOW_MS = 3000;
 
 process.on('uncaughtException', (err) => {
   console.error('[uncaughtException]', err?.stack || err?.message || err);
@@ -37,10 +68,182 @@ process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });
 
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(SFX_UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(SFX_CACHE_DIR, { recursive: true });
+
+const DEFAULT_GIFTS = {
+  byId: {
+    '5655': 'Hoa hồng',
+    '5269': 'TikTok',
+    '6064': 'Chơi hay',
+    '7934': 'Thả tim',
+    '5487': 'Bắn tim',
+  },
+  byName: {
+    Rose: 'Hoa hồng',
+    TikTok: 'TikTok',
+    GG: 'Chơi hay',
+    'Heart Me': 'Thả tim',
+    'Finger Heart': 'Bắn tim',
+    'Ice Cream Cone': 'Kem ốc quế',
+    Doughnut: 'Bánh donut',
+    Perfume: 'Nước hoa',
+    Sunglasses: 'Kính mát',
+    'Money Gun': 'Súng bắn tiền',
+    Galaxy: 'Dải ngân hà',
+    Lion: 'Sư tử',
+    'TikTok Universe': 'Vũ trụ TikTok',
+    Panda: 'Gấu trúc',
+    Confetti: 'Pháo giấy',
+    Weights: 'Tạ tay',
+  },
+};
+
+const DEFAULT_CONFIG = {
+  enabledEvents: {
+    donate: true,
+    gift: true,
+    chat: true,
+    follow: true,
+    member: true,
+    reminder: true,
+  },
+  chatFilterMode: 'skip',
+  ttsProvider: 'google',
+  ttsSpeaker: 'speaker2',
+  piperVoice: DEFAULT_PIPER_VOICE,
+  ttsEndpoint: String(process.env.TTS_ENDPOINT || '').trim(),
+  ttsVoice: String(process.env.TTS_VOICE || DEFAULT_EDGE_VOICE).trim() || DEFAULT_EDGE_VOICE,
+  ttsSpeed: 1,
+  maxCommentLength: 240,
+  readUsername: true,
+  liveReminderIntervalMin: 10,
+  liveReminderText: 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!',
+  bannedWords: [...DEFAULT_BANNED_WORDS],
+};
+
+function sanitizeGiftsMap(raw) {
+  const byId = {};
+  const byName = {};
+  if (raw?.byId && typeof raw.byId === 'object') {
+    for (const [k, v] of Object.entries(raw.byId)) {
+      const cleanK = String(k || '').trim().slice(0, 60);
+      const cleanV = String(v || '').trim().slice(0, 80);
+      if (cleanK && cleanV) byId[cleanK] = cleanV;
+    }
+  }
+  if (raw?.byName && typeof raw.byName === 'object') {
+    for (const [k, v] of Object.entries(raw.byName)) {
+      const cleanK = String(k || '').trim().slice(0, 80);
+      const cleanV = String(v || '').trim().slice(0, 80);
+      if (cleanK && cleanV) byName[cleanK] = cleanV;
+    }
+  }
+  return { byId, byName };
+}
+
+function loadGiftsStore() {
+  try {
+    if (fs.existsSync(GIFTS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(GIFTS_PATH, 'utf8'));
+      return sanitizeGiftsMap(parsed);
+    }
+  } catch {
+    // fall back to defaults
+  }
+  const seeded = sanitizeGiftsMap(DEFAULT_GIFTS);
+  try {
+    fs.writeFileSync(GIFTS_PATH, `${JSON.stringify(seeded, null, 2)}\n`, 'utf8');
+  } catch {
+    // ignore seed write error
+  }
+  return seeded;
+}
+
+function saveGiftsStore(nextGifts) {
+  const clean = sanitizeGiftsMap(nextGifts);
+  fs.writeFileSync(GIFTS_PATH, `${JSON.stringify(clean, null, 2)}\n`, 'utf8');
+  return clean;
+}
+
+function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
+  const ev = raw?.enabledEvents && typeof raw.enabledEvents === 'object' ? raw.enabledEvents : {};
+  const piperIds = new Set(PIPER_VOICES.map((v) => v.id));
+  const rawPiper = String(raw?.piperVoice ?? base.piperVoice).trim();
+  const rawSpeed = Number(raw?.ttsSpeed ?? base.ttsSpeed);
+  const rawMaxComment = Number(raw?.maxCommentLength ?? base.maxCommentLength);
+  const rawInterval = Number(raw?.liveReminderIntervalMin ?? base.liveReminderIntervalMin);
+
+  const rawBanned = Array.isArray(raw?.bannedWords)
+    ? raw.bannedWords
+    : typeof raw?.bannedWords === 'string'
+      ? raw.bannedWords.split(',')
+      : base.bannedWords;
+
+  return {
+    enabledEvents: {
+      donate: ev.donate !== undefined ? Boolean(ev.donate) : Boolean(base.enabledEvents.donate),
+      gift: ev.gift !== undefined ? Boolean(ev.gift) : Boolean(base.enabledEvents.gift),
+      chat: ev.chat !== undefined ? Boolean(ev.chat) : Boolean(base.enabledEvents.chat),
+      follow: ev.follow !== undefined ? Boolean(ev.follow) : Boolean(base.enabledEvents.follow),
+      member: ev.member !== undefined ? Boolean(ev.member) : Boolean(base.enabledEvents.member),
+      reminder: ev.reminder !== undefined ? Boolean(ev.reminder) : Boolean(base.enabledEvents.reminder),
+    },
+    chatFilterMode: raw?.chatFilterMode === 'mask' ? 'mask' : 'skip',
+    ttsProvider: normalizeTtsProvider(raw?.ttsProvider ?? base.ttsProvider),
+    ttsSpeaker: raw?.ttsSpeaker === 'speaker1' ? 'speaker1' : 'speaker2',
+    piperVoice: piperIds.has(rawPiper) ? rawPiper : DEFAULT_PIPER_VOICE,
+    ttsEndpoint: String(raw?.ttsEndpoint ?? base.ttsEndpoint ?? '').trim().slice(0, 300),
+    ttsVoice: String(raw?.ttsVoice ?? base.ttsVoice ?? DEFAULT_EDGE_VOICE).trim().slice(0, 120) || DEFAULT_EDGE_VOICE,
+    ttsSpeed: Number.isFinite(rawSpeed) ? Math.max(0.25, Math.min(2, Math.round(rawSpeed * 100) / 100)) : 1,
+    maxCommentLength: Number.isFinite(rawMaxComment) ? Math.max(40, Math.min(500, Math.round(rawMaxComment))) : 240,
+    readUsername: raw?.readUsername !== undefined ? Boolean(raw.readUsername) : Boolean(base.readUsername),
+    liveReminderIntervalMin: Number.isFinite(rawInterval) ? Math.max(5, Math.min(120, Math.round(rawInterval))) : 10,
+    liveReminderText: String(raw?.liveReminderText ?? base.liveReminderText).replace(/\s+/g, ' ').trim().slice(0, 220) || DEFAULT_CONFIG.liveReminderText,
+    bannedWords: rawBanned.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 200),
+  };
+}
+
+function loadConfigStore() {
+  try {
+    if (fs.existsSync(CONFIG_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+      return sanitizeConfig(parsed, DEFAULT_CONFIG);
+    }
+  } catch {
+    // ignore malformed config
+  }
+  return sanitizeConfig(DEFAULT_CONFIG, DEFAULT_CONFIG);
+}
+
+function saveConfigStore(cfg) {
+  const clean = sanitizeConfig(cfg, DEFAULT_CONFIG);
+  fs.writeFileSync(CONFIG_PATH, `${JSON.stringify(clean, null, 2)}\n`, 'utf8');
+  return clean;
+}
+
+let activeConfig = loadConfigStore();
+let runtimeTtsApiKey = String(process.env.TTS_API_KEY || '').trim();
+let giftsDict = loadGiftsStore();
+let soundEffects = loadSoundEffectsStore(SFX_STORE_PATH);
+
+function getEffectiveTtsApiKey() {
+  return runtimeTtsApiKey || String(process.env.TTS_API_KEY || '').trim();
+}
+
+function toPublicConfig() {
+  const key = getEffectiveTtsApiKey();
+  return {
+    ...activeConfig,
+    ttsApiKeyConfigured: Boolean(key),
+    ttsApiKeyMasked: maskSecret(key),
+    ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
+  };
+}
+
 const app = express();
 app.set('trust proxy', true);
-app.use(express.json({ limit: '256kb' }));
-app.use(express.static(PUBLIC_DIR));
 
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
@@ -55,15 +258,43 @@ const state = {
   lastError: '',
 };
 
+const stats = {
+  donate: 0,
+  gift: 0,
+  chat: 0,
+  follow: 0,
+  member: 0,
+  spoken: 0,
+  filtered: 0,
+};
+
+const eventLogs = [];
+const MAX_LOGS = 120;
+
+const sseClients = {
+  player: new Set(),
+  setup: new Set(),
+};
+
 let tiktokConnection = null;
 let recentChats = [];
 let currentAiPrompt = null;
 let aiPromptInFlight = false;
 let currentGameTopic = String(process.env.GAME_TOPIC || DEFAULT_GAME_TOPIC).trim() || DEFAULT_GAME_TOPIC;
 
+const liveSpeechQueue = new PrioritySpeechQueue();
+let isProcessingLiveQueue = false;
+let currentlySpeaking = null;
+
 const overlaySpeechQueue = new PrioritySpeechQueue();
 let isProcessingOverlayQueue = false;
+
 const pendingGiftCombos = new Map();
+const followCooldowns = new Map();
+const memberCooldowns = new Map();
+let pendingMemberNames = [];
+let memberBatchTimer = null;
+let liveReminderTimer = null;
 
 function countAuthedTeleprompters() {
   return io.sockets.adapter.rooms.get('teleprompter_authed')?.size || 0;
@@ -73,21 +304,353 @@ function countOverlayClients() {
   return io.sockets.adapter.rooms.get('overlay_clients')?.size || 0;
 }
 
+function getSseSnapshot() {
+  return {
+    tiktokStatus: state.tiktokStatus,
+    tiktokUsername: state.tiktokUsername,
+    roomId: state.roomId,
+    viewerCount: state.viewerCount,
+    lastError: state.lastError,
+    playerClients: sseClients.player.size,
+    setupClients: sseClients.setup.size,
+    queueSize: liveSpeechQueue.size(),
+    currentlySpeaking,
+    stats: { ...stats },
+    ttsProvider: activeConfig.ttsProvider,
+    ttsSpeaker: activeConfig.ttsSpeaker,
+    piperVoice: activeConfig.piperVoice,
+    ttsVoice: activeConfig.ttsVoice,
+    ttsSpeed: activeConfig.ttsSpeed,
+    ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
+    webhookConfigured: Boolean(String(process.env.WEBHOOK_SECRET || '').trim()),
+    soundEffects: soundEffects.map(toPublicSoundEffect),
+    sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
+    logs: eventLogs.slice(0, 120),
+  };
+}
+
+function sendSse(res, eventName, data) {
+  try {
+    res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+  } catch {
+    // ignore broken SSE pipe; cleanup happens on close
+  }
+}
+
+function broadcastSse(target, eventName, data) {
+  const targets = target === 'all'
+    ? [...sseClients.player, ...sseClients.setup]
+    : [...(sseClients[target] || [])];
+  for (const res of targets) {
+    sendSse(res, eventName, data);
+  }
+}
+
 function broadcastStatus() {
-  const payload = {
+  const socketPayload = {
     tiktokStatus: state.tiktokStatus,
     tiktokUsername: state.tiktokUsername,
     roomId: state.roomId,
     viewerCount: state.viewerCount,
     lastError: state.lastError,
   };
-  io.to('teleprompter_authed').emit('tiktok:status', payload);
-  io.to('overlay_clients').emit('overlay:state', payload);
+  io.to('teleprompter_authed').emit('tiktok:status', socketPayload);
+  io.to('overlay_clients').emit('overlay:state', socketPayload);
+
+  const sseStatus = getSseSnapshot();
+  delete sseStatus.logs;
+  broadcastSse('all', 'status', sseStatus);
+}
+
+function pushLog({ type = 'system', label = '', user = '', text = '', status = 'ok' }) {
+  const entry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type,
+    label: label || PRIORITY_LABELS[type] || type,
+    user: String(user || '').trim(),
+    text: String(text || '').trim(),
+    status,
+    timestamp: new Date().toISOString(),
+  };
+  eventLogs.unshift(entry);
+  if (eventLogs.length > MAX_LOGS) {
+    eventLogs.length = MAX_LOGS;
+  }
+  broadcastSse('all', 'log', entry);
+  return entry;
 }
 
 function broadcastWatchdogStatus() {
   io.to('teleprompter_authed').emit('watchdog:status', silenceWatchdog.getSnapshot());
 }
+
+async function synthesizeSpeechWithActiveConfig(text) {
+  return synthesizeWithFallback({
+    provider: activeConfig.ttsProvider,
+    text,
+    handlers: {
+      google: (chunkText) => synthesizeGoogleTts(chunkText, { timeoutMs: 7000 }),
+      soundoftext: (chunkText) => synthesizeSoundOfText(chunkText, { timeoutMs: 8000 }),
+      piper: (chunkText) => synthesizePiperLocal({
+        text: chunkText,
+        voice: activeConfig.piperVoice,
+        speed: activeConfig.ttsSpeed,
+        timeoutMs: 15000,
+      }),
+      edge: (chunkText) => synthesizeEdgeNeural({
+        text: chunkText,
+        voice: activeConfig.ttsVoice,
+        speed: activeConfig.ttsSpeed,
+        timeoutMs: 12000,
+      }),
+      textread: (chunkText) => synthesizeTextRead(chunkText, {
+        speaker: activeConfig.ttsSpeaker,
+        timeoutMs: 12000,
+      }),
+      openai: (chunkText) => synthesizeOpenAiCompatible({
+        endpoint: activeConfig.ttsEndpoint,
+        apiKey: getEffectiveTtsApiKey(),
+        voice: activeConfig.ttsVoice,
+        speed: activeConfig.ttsSpeed,
+        text: chunkText,
+        timeoutMs: 8000,
+      }),
+    },
+  });
+}
+
+async function processLiveSpeechQueue() {
+  if (isProcessingLiveQueue || sseClients.player.size === 0) return;
+  isProcessingLiveQueue = true;
+
+  try {
+    while (liveSpeechQueue.size() > 0) {
+      if (sseClients.player.size === 0) break;
+      const item = liveSpeechQueue.dequeue();
+      if (!item) break;
+
+      currentlySpeaking = { id: item.id, type: item.type, user: item.user, text: item.text };
+      broadcastStatus();
+
+      const synth = await synthesizeSpeechWithActiveConfig(item.text);
+      if (synth.fallbackNotice) {
+        pushLog({ type: 'system', label: 'TTS DỰ PHÒNG', text: synth.fallbackNotice, status: 'ok' });
+      } else if (synth.ttsMode === 'browser-fallback' && synth.errorReason) {
+        pushLog({ type: 'system', label: 'TTS LỖI', text: synth.errorReason, status: 'ok' });
+      }
+
+      if (sseClients.player.size === 0) {
+        liveSpeechQueue.enqueue(item);
+        break;
+      }
+
+      stats.spoken += 1;
+      broadcastSse('player', 'audio', {
+        id: item.id,
+        type: item.type,
+        priority: item.priority,
+        label: PRIORITY_LABELS[item.type] || item.type,
+        user: item.user,
+        text: item.text,
+        audioBase64: synth.audioBase64,
+        audioParts: synth.audioParts,
+        wavBase64: synth.wavBase64,
+        audioMime: synth.audioMime,
+        ttsMode: synth.ttsMode,
+        ttsSpeed: activeConfig.ttsSpeed,
+        createdAt: item.createdAt,
+      });
+    }
+  } finally {
+    currentlySpeaking = null;
+    isProcessingLiveQueue = false;
+    broadcastStatus();
+  }
+}
+
+function enqueueLiveSpeech({ type, user = '', text }) {
+  const cleanText = sanitizeForSpeech(text, Math.max(240, activeConfig.maxCommentLength + 60));
+  if (!cleanText) return null;
+
+  const result = liveSpeechQueue.enqueue({
+    type,
+    user,
+    text: cleanText,
+  });
+
+  if (result.enqueued) {
+    broadcastStatus();
+    if (sseClients.player.size > 0) {
+      void processLiveSpeechQueue();
+    }
+  }
+  return result.item;
+}
+
+async function processOverlayQueue() {
+  if (isProcessingOverlayQueue || countOverlayClients() === 0) return;
+  isProcessingOverlayQueue = true;
+
+  try {
+    while (overlaySpeechQueue.size() > 0) {
+      if (countOverlayClients() === 0) break;
+      const item = overlaySpeechQueue.dequeue();
+      if (!item) break;
+
+      const synth = await synthesizeSpeechWithActiveConfig(item.text);
+
+      io.to('overlay_clients').emit('overlay_alert', {
+        id: item.id,
+        type: item.type,
+        priority: item.priority,
+        label: PRIORITY_LABELS[item.type] || item.type,
+        user: item.user,
+        text: item.text,
+        rawText: item.meta?.rawText || item.text,
+        audioParts: synth.audioParts,
+        audioMime: synth.audioMime,
+        ttsMode: synth.ttsMode,
+        ttsSpeed: activeConfig.ttsSpeed,
+        meta: item.meta || {},
+        createdAt: item.createdAt,
+      });
+    }
+  } finally {
+    isProcessingOverlayQueue = false;
+  }
+}
+
+function enqueueOverlayAlert({ type, user, rawText = '', spokenText, meta = {} }) {
+  if (countOverlayClients() === 0) return null;
+  if (type === 'chat' && !isOverlayMessageValid(rawText || spokenText, 2)) {
+    return null;
+  }
+  const cleanText = sanitizeForSpeech(spokenText, 240);
+  if (!cleanText) return null;
+
+  const result = overlaySpeechQueue.enqueue({
+    type,
+    user,
+    text: cleanText,
+    meta: { ...meta, rawText },
+  });
+  if (result.enqueued) {
+    void processOverlayQueue();
+  }
+  return result.item;
+}
+
+function translateGiftName(giftId, giftName) {
+  if (giftId && giftsDict.byId[giftId]) return giftsDict.byId[giftId];
+  if (giftName && giftsDict.byName[giftName]) return giftsDict.byName[giftName];
+  const lower = String(giftName || '').trim().toLowerCase();
+  for (const [k, v] of Object.entries(giftsDict.byName)) {
+    if (k.toLowerCase() === lower) return v;
+  }
+  return giftName || 'Quà tặng';
+}
+
+function formatVndForSpeech(amountRaw) {
+  const num = Number(amountRaw);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  if (num >= 1000000) {
+    const millions = num / 1000000;
+    const formatted = Number.isInteger(millions) ? String(millions) : millions.toFixed(1).replace(/\.0$/, '');
+    return `${formatted} triệu đồng`;
+  }
+  if (num >= 1000 && num % 1000 === 0) {
+    return `${num / 1000} nghìn đồng`;
+  }
+  return `${Math.round(num).toLocaleString('vi-VN')} đồng`;
+}
+
+function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount }) {
+  const viGiftName = translateGiftName(giftId, giftName);
+  const countPhrase = repeatCount > 1 ? `${repeatCount} ${viGiftName}` : viGiftName;
+  const spokenText = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
+
+  stats.gift += 1;
+  pushLog({ type: 'gift', user: nickname, text: spokenText });
+
+  if (activeConfig.enabledEvents.gift) {
+    enqueueLiveSpeech({ type: 'gift', user: nickname, text: spokenText });
+  }
+
+  enqueueOverlayAlert({
+    type: 'gift',
+    user: nickname,
+    rawText: countPhrase,
+    spokenText,
+    meta: { giftId, giftName: viGiftName, repeatCount },
+  });
+}
+
+function dispatchDonateAlert({ donor, amount, message }) {
+  const cleanDonor = String(donor || 'Mạnh thường quân').trim() || 'Mạnh thường quân';
+  const amountPhrase = formatVndForSpeech(amount);
+  const cleanMsg = sanitizeForSpeech(message || '', 160);
+  const parts = [`Cảm ơn ${cleanDonor} đã donate`];
+  if (amountPhrase) parts[0] += ` ${amountPhrase}`;
+  if (cleanMsg) parts.push(`với lời nhắn: ${cleanMsg}`);
+  const spokenText = `${parts.join(' ')}.`;
+
+  stats.donate += 1;
+  pushLog({ type: 'donate', user: cleanDonor, text: spokenText });
+
+  if (activeConfig.enabledEvents.donate) {
+    enqueueLiveSpeech({ type: 'donate', user: cleanDonor, text: spokenText });
+  }
+
+  enqueueOverlayAlert({
+    type: 'donate',
+    user: cleanDonor,
+    rawText: cleanMsg || amountPhrase || spokenText,
+    spokenText,
+    meta: { amount: Number(amount) || 0 },
+  });
+}
+
+function isOnCooldown(map, key, ttlMs) {
+  const now = Date.now();
+  const prev = map.get(key);
+  if (prev && now - prev < ttlMs) return true;
+  if (map.size > 2000) {
+    for (const [k, ts] of map.entries()) {
+      if (now - ts >= ttlMs) map.delete(k);
+    }
+  }
+  map.set(key, now);
+  return false;
+}
+
+function flushMemberBatch() {
+  memberBatchTimer = null;
+  if (pendingMemberNames.length === 0) return;
+  const names = pendingMemberNames.splice(0, 5);
+  const spokenText = `Chào mừng ${names.join(', ')} đã vào xem live!`;
+  stats.member += names.length;
+  pushLog({ type: 'member', user: names.join(', '), text: spokenText });
+  if (activeConfig.enabledEvents.member) {
+    enqueueLiveSpeech({ type: 'member', user: names[0], text: spokenText });
+  }
+}
+
+function scheduleLiveReminder() {
+  if (liveReminderTimer) {
+    clearInterval(liveReminderTimer);
+    liveReminderTimer = null;
+  }
+  if (!activeConfig.enabledEvents.reminder) return;
+  const intervalMs = Math.max(5, activeConfig.liveReminderIntervalMin) * 60 * 1000;
+  liveReminderTimer = setInterval(() => {
+    if (!activeConfig.enabledEvents.reminder) return;
+    if (state.tiktokStatus !== 'connected' || sseClients.player.size === 0) return;
+    const reminderText = activeConfig.liveReminderText;
+    pushLog({ type: 'reminder', text: reminderText });
+    enqueueLiveSpeech({ type: 'reminder', text: reminderText });
+  }, intervalMs);
+}
+scheduleLiveReminder();
 
 async function triggerAiPrompt({ trigger = 'watchdog', gameTopic = currentGameTopic } = {}) {
   if (aiPromptInFlight) {
@@ -160,69 +723,6 @@ function recordTeleprompterChat({ user, text }) {
   }
 }
 
-async function processOverlayQueue() {
-  if (isProcessingOverlayQueue || countOverlayClients() === 0) return;
-  isProcessingOverlayQueue = true;
-
-  try {
-    while (overlaySpeechQueue.size() > 0) {
-      if (countOverlayClients() === 0) break;
-      const item = overlaySpeechQueue.dequeue();
-      if (!item) break;
-
-      let audioParts = null;
-      let audioMime = 'audio/mpeg';
-      let ttsMode = 'browser-fallback';
-      try {
-        const synth = await synthesizeGoogleTts(item.text, { timeoutMs: 5000 });
-        audioParts = synth.audioParts;
-        audioMime = synth.audioMime;
-        ttsMode = 'google';
-      } catch {
-        audioParts = null;
-      }
-
-      io.to('overlay_clients').emit('overlay_alert', {
-        id: item.id,
-        type: item.type,
-        priority: item.priority,
-        label: PRIORITY_LABELS[item.type] || item.type,
-        user: item.user,
-        text: item.text,
-        rawText: item.meta?.rawText || item.text,
-        audioParts,
-        audioMime,
-        ttsMode,
-        ttsSpeed: 1,
-        meta: item.meta || {},
-        createdAt: item.createdAt,
-      });
-    }
-  } finally {
-    isProcessingOverlayQueue = false;
-  }
-}
-
-function enqueueOverlayAlert({ type, user, rawText = '', spokenText, meta = {} }) {
-  if (countOverlayClients() === 0) return null;
-  if (type === 'chat' && !isOverlayMessageValid(rawText || spokenText, 2)) {
-    return null;
-  }
-  const cleanText = sanitizeForSpeech(spokenText, 240);
-  if (!cleanText) return null;
-
-  const result = overlaySpeechQueue.enqueue({
-    type,
-    user,
-    text: cleanText,
-    meta: { ...meta, rawText },
-  });
-  if (result.enqueued) {
-    void processOverlayQueue();
-  }
-  return result.item;
-}
-
 function clearPendingCombos() {
   for (const entry of pendingGiftCombos.values()) {
     clearTimeout(entry.timer);
@@ -230,20 +730,13 @@ function clearPendingCombos() {
   pendingGiftCombos.clear();
 }
 
-function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount }) {
-  const countPhrase = repeatCount > 1 ? `${repeatCount} ${giftName}` : giftName;
-  const spokenText = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
-  enqueueOverlayAlert({
-    type: 'gift',
-    user: nickname,
-    rawText: countPhrase,
-    spokenText,
-    meta: { giftId, giftName, repeatCount },
-  });
-}
-
 async function disconnectTikTok() {
   clearPendingCombos();
+  if (memberBatchTimer) {
+    clearTimeout(memberBatchTimer);
+    memberBatchTimer = null;
+    pendingMemberNames = [];
+  }
   if (tiktokConnection) {
     try {
       tiktokConnection.removeAllListeners();
@@ -298,6 +791,7 @@ async function connectTikTok(rawUsername) {
     state.tiktokStatus = 'connected';
     state.roomId = String(connState?.roomId || '');
     state.lastError = '';
+    pushLog({ type: 'system', text: `Đã kết nối kênh @${cleanUser}` });
     if (!silenceWatchdog.paused) {
       silenceWatchdog.reset({ arm: true });
       broadcastWatchdogStatus();
@@ -323,6 +817,7 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.STREAM_END, () => {
     if (tiktokConnection !== conn) return;
+    pushLog({ type: 'system', text: `Phiên LIVE @${cleanUser} đã kết thúc.` });
     void disconnectTikTok();
   });
 
@@ -340,11 +835,38 @@ async function connectTikTok(rawUsername) {
     const displayUser = nickname || uniqueId;
     recordTeleprompterChat({ user: displayUser, text: rawComment });
 
+    const filtered = filterChatText(rawComment, activeConfig.bannedWords, activeConfig.chatFilterMode);
+    if (!filtered.allowed) {
+      stats.filtered += 1;
+      pushLog({
+        type: 'chat',
+        user: displayUser,
+        text: rawComment.slice(0, 120),
+        status: 'filtered',
+      });
+      broadcastStatus();
+      return;
+    }
+
+    const boundedText = filtered.filteredText.slice(0, activeConfig.maxCommentLength).trim();
+    if (!boundedText) return;
+
+    const spokenText = activeConfig.readUsername
+      ? `${displayUser} nói: ${boundedText}`
+      : boundedText;
+
+    stats.chat += 1;
+    pushLog({ type: 'chat', user: displayUser, text: boundedText });
+
+    if (activeConfig.enabledEvents.chat) {
+      enqueueLiveSpeech({ type: 'chat', user: displayUser, text: spokenText });
+    }
+
     enqueueOverlayAlert({
       type: 'chat',
       user: displayUser,
-      rawText: rawComment,
-      spokenText: `${displayUser} nói: ${rawComment}`,
+      rawText: boundedText,
+      spokenText,
     });
   });
 
@@ -372,6 +894,36 @@ async function connectTikTok(rawUsername) {
     }
 
     dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount });
+  });
+
+  conn.on(WebcastEvent.FOLLOW, (data) => {
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
+    const displayUser = nickname || uniqueId;
+    const key = userId || uniqueId || displayUser;
+    if (isOnCooldown(followCooldowns, key, FOLLOW_COOLDOWN_MS)) return;
+
+    const spokenText = `Cảm ơn ${displayUser} đã follow kênh!`;
+    stats.follow += 1;
+    pushLog({ type: 'follow', user: displayUser, text: spokenText });
+    if (activeConfig.enabledEvents.follow) {
+      enqueueLiveSpeech({ type: 'follow', user: displayUser, text: spokenText });
+    }
+  });
+
+  conn.on(WebcastEvent.MEMBER, (data) => {
+    if (!activeConfig.enabledEvents.member) return;
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
+    const displayUser = nickname || uniqueId;
+    const key = userId || uniqueId || displayUser;
+    if (isOnCooldown(memberCooldowns, key, MEMBER_COOLDOWN_MS)) return;
+
+    pendingMemberNames.push(displayUser);
+    if (pendingMemberNames.length >= 5) {
+      if (memberBatchTimer) clearTimeout(memberBatchTimer);
+      flushMemberBatch();
+    } else if (!memberBatchTimer) {
+      memberBatchTimer = setTimeout(flushMemberBatch, MEMBER_BATCH_WINDOW_MS);
+    }
   });
 
   try {
@@ -500,6 +1052,63 @@ io.on('connection', (socket) => {
   });
 });
 
+function safeDecodeHeader(val) {
+  const raw = String(val || '').trim();
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+// Raw audio upload route MUST run before express.json
+app.post('/api/sfx/upload', express.raw({ type: '*/*', limit: '11mb' }), (req, res) => {
+  try {
+    if (soundEffects.length >= MAX_SFX_ITEMS) {
+      res.status(400).json({
+        error: `Đã đạt tối đa ${MAX_SFX_ITEMS} hiệu ứng. Hãy xóa bớt trước khi thêm mới.`,
+        storage: getServerStorageInfo(SFX_UPLOADS_DIR),
+      });
+      return;
+    }
+
+    const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const originalFileName = safeDecodeHeader(req.get('X-File-Name'));
+    const customName = safeDecodeHeader(req.get('X-Sfx-Name'));
+    const volume = clampSfxVolume(req.get('X-Sfx-Volume'), 1);
+    const mimeType = req.get('Content-Type') || '';
+
+    const saved = saveUploadedSfxFile({
+      uploadsDir: SFX_UPLOADS_DIR,
+      buffer: bodyBuffer,
+      originalFileName,
+      name: customName,
+      volume,
+      mimeType,
+    });
+
+    soundEffects = saveSoundEffectsStore(SFX_STORE_PATH, [...soundEffects, saved.item]);
+    const items = soundEffects.map(toPublicSoundEffect);
+    broadcastSse('all', 'sfx_list', { items, storage: saved.storage });
+
+    res.json({
+      ok: true,
+      item: toPublicSoundEffect(saved.item),
+      items,
+      storage: saved.storage,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err?.message || 'Không thể upload Sound Effect.',
+      storage: getServerStorageInfo(SFX_UPLOADS_DIR),
+    });
+  }
+});
+
+app.use(express.json({ limit: '512kb' }));
+app.use(express.static(PUBLIC_DIR, { index: false }));
+
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -507,10 +1116,75 @@ app.get('/api/health', (_req, res) => {
     tiktokStatus: state.tiktokStatus,
     tiktokUsername: state.tiktokUsername,
     viewerCount: state.viewerCount,
+    playerClients: sseClients.player.size,
+    setupClients: sseClients.setup.size,
+    queueSize: liveSpeechQueue.size(),
+    ttsProvider: activeConfig.ttsProvider,
     teleprompterClients: countAuthedTeleprompters(),
     overlayClients: countOverlayClients(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
+});
+
+app.get('/api/events', (req, res) => {
+  const clientType = String(req.query.client || 'setup').toLowerCase() === 'player' ? 'player' : 'setup';
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders?.();
+
+  sseClients[clientType].add(res);
+  sendSse(res, 'snapshot', getSseSnapshot());
+  broadcastStatus();
+
+  if (clientType === 'player' && liveSpeechQueue.size() > 0) {
+    void processLiveSpeechQueue();
+  }
+
+  const pingTimer = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      // ignore
+    }
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(pingTimer);
+    sseClients[clientType].delete(res);
+    broadcastStatus();
+  });
+});
+
+app.get('/api/config', (_req, res) => {
+  res.json({ ok: true, config: toPublicConfig() });
+});
+
+app.post('/api/config', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  activeConfig = saveConfigStore(sanitizeConfig(body, activeConfig));
+  if (typeof body.ttsApiKey === 'string' && body.ttsApiKey.trim()) {
+    runtimeTtsApiKey = body.ttsApiKey.trim();
+  }
+  scheduleLiveReminder();
+  broadcastStatus();
+  res.json({ ok: true, config: toPublicConfig() });
+});
+
+app.get('/api/gifts', (_req, res) => {
+  res.json({ ok: true, gifts: giftsDict });
+});
+
+app.post('/api/gifts', (req, res) => {
+  const next = req.body?.gifts;
+  if (!next || typeof next !== 'object') {
+    res.status(400).json({ error: 'Thiếu dữ liệu gifts.' });
+    return;
+  }
+  giftsDict = saveGiftsStore(next);
+  res.json({ ok: true, gifts: giftsDict });
 });
 
 app.post('/api/connect', async (req, res) => {
@@ -527,10 +1201,100 @@ app.post('/api/disconnect', async (_req, res) => {
   res.json({ ok: true, tiktokStatus: state.tiktokStatus });
 });
 
-app.post('/api/test', (req, res) => {
-  const type = String(req.body?.type || 'chat').trim().toLowerCase();
-  const user = String(req.body?.user || (type === 'gift' ? 'Hải Đăng' : 'Minh Khôi')).trim();
+app.post('/api/clear-queue', (_req, res) => {
+  const cleared = liveSpeechQueue.clear();
+  broadcastStatus();
+  res.json({ ok: true, cleared });
+});
 
+app.post('/webhook/donate', (req, res) => {
+  const provided =
+    req.get('x-webhook-secret') ||
+    (req.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
+    req.body?.secret ||
+    '';
+
+  if (!verifyWebhookRequest(provided, process.env.WEBHOOK_SECRET)) {
+    res.status(401).json({ error: 'Sai hoặc thiếu WEBHOOK_SECRET.' });
+    return;
+  }
+
+  const donor = req.body?.donor ?? req.body?.name ?? req.body?.user ?? 'Mạnh thường quân';
+  const amount = req.body?.amount ?? req.body?.value ?? 0;
+  const message = req.body?.message ?? req.body?.note ?? '';
+
+  dispatchDonateAlert({ donor, amount, message });
+  res.json({ ok: true });
+});
+
+app.post('/api/test', async (req, res) => {
+  const type = String(req.body?.type || 'chat').trim().toLowerCase();
+  const isPreview = Boolean(req.body?.preview);
+  const rawInput = String(req.body?.text || '').trim();
+
+  if (isPreview) {
+    let previewUser = '';
+    let spokenText = '';
+    let filteredOut = false;
+
+    if (type === 'donate') {
+      previewUser = 'Hoàng Nam';
+      const msg = sanitizeForSpeech(rawInput || 'Chúc live đông khách!', 160);
+      spokenText = `Cảm ơn ${previewUser} đã donate 50 nghìn đồng${msg ? ` với lời nhắn: ${msg}` : ''}.`;
+    } else if (type === 'gift') {
+      previewUser = 'Hải Đăng';
+      const giftName = translateGiftName('5655', String(req.body?.giftName || 'Rose'));
+      const repeatCount = Math.max(1, Number(req.body?.repeatCount) || 3);
+      spokenText = `Cảm ơn ${previewUser} đã tặng ${repeatCount} ${giftName}!`;
+    } else if (type === 'follow') {
+      previewUser = 'Lan Anh';
+      spokenText = `Cảm ơn ${previewUser} đã follow kênh!`;
+    } else if (type === 'member') {
+      previewUser = 'Minh, Hùng, Thảo';
+      spokenText = 'Chào mừng Minh, Hùng, Thảo đã vào xem live!';
+    } else if (type === 'reminder') {
+      spokenText = sanitizeForSpeech(rawInput || activeConfig.liveReminderText, 220);
+    } else {
+      previewUser = String(req.body?.user || 'Minh Khôi').trim();
+      const baseText = rawInput || 'Kênh nay nói chuyện cuốn quá mọi người ơi!';
+      const filtered = filterChatText(baseText, activeConfig.bannedWords, activeConfig.chatFilterMode);
+      if (!filtered.allowed) {
+        filteredOut = true;
+      } else {
+        const clean = filtered.filteredText.slice(0, activeConfig.maxCommentLength).trim();
+        spokenText = activeConfig.readUsername ? `${previewUser} nói: ${clean}` : clean;
+      }
+    }
+
+    if (filteredOut || !spokenText) {
+      stats.filtered += 1;
+      pushLog({ type: 'chat', user: previewUser, text: rawInput, status: 'filtered' });
+      broadcastStatus();
+      res.json({ ok: true, filtered: true });
+      return;
+    }
+
+    pushLog({ type, user: previewUser, text: spokenText });
+    const synth = await synthesizeSpeechWithActiveConfig(spokenText);
+    res.json({
+      ok: true,
+      filtered: false,
+      type,
+      user: previewUser,
+      text: spokenText,
+      audioBase64: synth.audioBase64,
+      audioParts: synth.audioParts,
+      wavBase64: synth.wavBase64,
+      audioMime: synth.audioMime,
+      ttsMode: synth.ttsMode,
+      ttsSpeed: activeConfig.ttsSpeed,
+      fallbackNotice: synth.fallbackNotice,
+      errorReason: synth.errorReason,
+    });
+    return;
+  }
+
+  const user = String(req.body?.user || (type === 'gift' ? 'Hải Đăng' : 'Minh Khôi')).trim();
   if (type === 'gift') {
     const giftName = String(req.body?.giftName || 'Hoa hồng').trim();
     const repeatCount = Math.max(1, Number(req.body?.repeatCount) || 3);
@@ -539,8 +1303,34 @@ app.post('/api/test', (req, res) => {
     return;
   }
 
-  const rawText = String(req.body?.text || 'Round này mua Vandal bắn gắt lên anh ơi!').trim();
+  if (type === 'donate') {
+    dispatchDonateAlert({
+      donor: user,
+      amount: Number(req.body?.amount) || 50000,
+      message: rawInput || 'Chúc stream bắn gắt!',
+    });
+    res.json({ ok: true, type: 'donate', user });
+    return;
+  }
+
+  const rawText = rawInput || 'Round này mua Vandal bắn gắt lên anh ơi!';
   recordTeleprompterChat({ user, text: rawText });
+
+  const filtered = filterChatText(rawText, activeConfig.bannedWords, activeConfig.chatFilterMode);
+  let liveQueued = null;
+  if (filtered.allowed) {
+    const clean = filtered.filteredText.slice(0, activeConfig.maxCommentLength).trim();
+    const spokenText = activeConfig.readUsername ? `${user} nói: ${clean}` : clean;
+    stats.chat += 1;
+    pushLog({ type: 'chat', user, text: clean });
+    if (activeConfig.enabledEvents.chat) {
+      liveQueued = enqueueLiveSpeech({ type: 'chat', user, text: spokenText });
+    }
+  } else {
+    stats.filtered += 1;
+    pushLog({ type: 'chat', user, text: rawText, status: 'filtered' });
+  }
+
   const overlayQueued = enqueueOverlayAlert({
     type: 'chat',
     user,
@@ -554,7 +1344,172 @@ app.post('/api/test', (req, res) => {
     user,
     text: rawText,
     overlayQueued: Boolean(overlayQueued),
+    liveQueued: Boolean(liveQueued),
   });
+});
+
+// Sound Effects routes (MyInstants + MP3/WAV uploads)
+app.get('/api/sfx/storage', (_req, res) => {
+  res.json({
+    ok: true,
+    storage: getServerStorageInfo(SFX_UPLOADS_DIR),
+  });
+});
+
+app.get('/api/sfx', (_req, res) => {
+  res.json({
+    ok: true,
+    items: soundEffects.map(toPublicSoundEffect),
+    storage: getServerStorageInfo(SFX_UPLOADS_DIR),
+  });
+});
+
+app.post('/api/sfx', async (req, res) => {
+  try {
+    if (soundEffects.length >= MAX_SFX_ITEMS) {
+      res.status(400).json({
+        error: `Đã đạt tối đa ${MAX_SFX_ITEMS} hiệu ứng. Hãy xóa bớt trước khi thêm mới.`,
+      });
+      return;
+    }
+
+    const resolved = await resolveMyInstantsSound({
+      url: req.body?.url,
+      name: req.body?.name,
+      volume: req.body?.volume,
+    });
+
+    try {
+      const cachePath = path.join(SFX_CACHE_DIR, `${resolved.item.id}.audio`);
+      fs.writeFileSync(cachePath, resolved.buffer);
+    } catch {
+      // ignore optional disk cache error
+    }
+
+    soundEffects = saveSoundEffectsStore(SFX_STORE_PATH, [...soundEffects, resolved.item]);
+    const items = soundEffects.map(toPublicSoundEffect);
+    const storage = getServerStorageInfo(SFX_UPLOADS_DIR);
+    broadcastSse('all', 'sfx_list', { items, storage });
+
+    res.json({
+      ok: true,
+      item: toPublicSoundEffect(resolved.item),
+      items,
+      storage,
+    });
+  } catch (err) {
+    res.status(400).json({
+      error: err?.message || 'Không thể thêm Sound Effect từ MyInstants.',
+    });
+  }
+});
+
+app.post('/api/sfx/stop', (_req, res) => {
+  broadcastSse('player', 'sfx_stop', { stoppedAt: new Date().toISOString() });
+  res.json({ ok: true, delivered: sseClients.player.size });
+});
+
+app.post('/api/sfx/:id/play', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const found = soundEffects.find((item) => item.id === id);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy Sound Effect này.' });
+    return;
+  }
+
+  const pub = toPublicSoundEffect(found);
+  pushLog({ type: 'sfx', text: `Phát Sound Effect: ${found.name}` });
+  broadcastSse('player', 'sfx', {
+    id: pub.id,
+    name: pub.name,
+    audioUrl: pub.audioUrl,
+    volume: clampSfxVolume(req.body?.volume ?? found.volume, found.volume),
+  });
+
+  res.json({
+    ok: true,
+    delivered: sseClients.player.size,
+    item: pub,
+  });
+});
+
+app.get('/api/sfx/:id/audio', async (req, res) => {
+  const id = String(req.params.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const found = soundEffects.find((item) => item.id === id);
+  if (!found) {
+    res.status(404).json({ error: 'Không tìm thấy âm thanh.' });
+    return;
+  }
+
+  if (found.sourceType === 'upload') {
+    const baseDir = path.resolve(SFX_UPLOADS_DIR);
+    const targetPath = path.resolve(SFX_UPLOADS_DIR, found.localFile);
+    if (!targetPath.startsWith(baseDir + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'Tệp âm thanh không tồn tại trên máy chủ.' });
+      return;
+    }
+    res.setHeader('Content-Type', found.contentType || 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(targetPath);
+    return;
+  }
+
+  const cachePath = path.resolve(SFX_CACHE_DIR, `${found.id}.audio`);
+  if (cachePath.startsWith(path.resolve(SFX_CACHE_DIR) + path.sep) && fs.existsSync(cachePath)) {
+    res.setHeader('Content-Type', found.contentType || 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(cachePath);
+    return;
+  }
+
+  try {
+    const audio = await fetchMyInstantsAudio({ mp3Url: found.mp3Url });
+    try {
+      fs.writeFileSync(cachePath, audio.buffer);
+    } catch {
+      // ignore cache failure
+    }
+    res.setHeader('Content-Type', audio.contentType || 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(audio.buffer);
+  } catch (err) {
+    res.status(502).json({ error: err?.message || 'Không tải được âm thanh từ MyInstants.' });
+  }
+});
+
+app.delete('/api/sfx/:id', (req, res) => {
+  const id = String(req.params.id || '').trim();
+  const idx = soundEffects.findIndex((item) => item.id === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Không tìm thấy Sound Effect này.' });
+    return;
+  }
+
+  const [removed] = soundEffects.splice(idx, 1);
+  if (removed.sourceType === 'upload') {
+    deleteUploadedSfxFile(SFX_UPLOADS_DIR, removed);
+  } else {
+    const cachePath = path.resolve(SFX_CACHE_DIR, `${removed.id}.audio`);
+    if (cachePath.startsWith(path.resolve(SFX_CACHE_DIR) + path.sep) && fs.existsSync(cachePath)) {
+      try { fs.unlinkSync(cachePath); } catch {}
+    }
+  }
+
+  soundEffects = saveSoundEffectsStore(SFX_STORE_PATH, soundEffects);
+  const items = soundEffects.map(toPublicSoundEffect);
+  const storage = getServerStorageInfo(SFX_UPLOADS_DIR);
+  broadcastSse('all', 'sfx_list', { items, storage });
+
+  res.json({ ok: true, items, storage });
+});
+
+// UI Page Routes
+app.get(['/', '/player', '/player.html'], (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'player.html'));
+});
+
+app.get(['/setup', '/setup.html'], (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'setup.html'));
 });
 
 app.get(['/teleprompter', '/teleprompter.html'], (_req, res) => {
@@ -565,7 +1520,7 @@ app.get(['/overlay', '/overlay.html'], (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'overlay.html'));
 });
 
-app.get('/', (_req, res) => {
+app.get(['/hub', '/control'], (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
