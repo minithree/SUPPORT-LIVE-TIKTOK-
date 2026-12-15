@@ -760,6 +760,17 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </label>
             </div>
+
+            <div class="toggle-item">
+              <div class="toggle-label-wrap">
+                <span class="toggle-title">7. Teleprompter AI nhắc thoại FPS</span>
+                <span class="toggle-desc">Tắt để dừng Watchdog 20s, tránh đốt token OpenRouter / Gemini</span>
+              </div>
+              <label class="switch" aria-label="Bật Teleprompter AI nhắc thoại FPS">
+                <input id="toggle-teleprompter-enabled" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
           </div>
 
           <div class="two-col">
@@ -1060,6 +1071,7 @@
         toggleFollow: document.getElementById('toggle-follow'),
         toggleDonate: document.getElementById('toggle-donate'),
         toggleLiveReminder: document.getElementById('toggle-live-reminder'),
+        toggleTeleprompterEnabled: document.getElementById('toggle-teleprompter-enabled'),
         inputReminderInterval: document.getElementById('input-reminder-interval'),
         inputReminderText: document.getElementById('input-reminder-text'),
         selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
@@ -1618,6 +1630,9 @@
             el.toggleFollow.checked = Boolean(cfg.enabledEvents?.follow);
             el.toggleMember.checked = Boolean(cfg.enabledEvents?.member);
             el.toggleLiveReminder.checked = cfg.enabledEvents?.reminder !== false;
+            if (el.toggleTeleprompterEnabled) {
+              el.toggleTeleprompterEnabled.checked = Boolean(cfg.teleprompterEnabled);
+            }
             el.inputReminderInterval.value = String(cfg.liveReminderIntervalMin || 10);
             el.inputReminderText.value = cfg.liveReminderText || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!';
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
@@ -1693,6 +1708,9 @@
         source.addEventListener('snapshot', (ev) => {
           const data = JSON.parse(ev.data);
           setupState.snapshot = data;
+          if (el.toggleTeleprompterEnabled && typeof data.teleprompterEnabled === 'boolean') {
+            el.toggleTeleprompterEnabled.checked = data.teleprompterEnabled;
+          }
           if (Array.isArray(data.soundEffects)) {
             setupState.soundEffects = data.soundEffects;
             renderSoundEffects();
@@ -1710,6 +1728,9 @@
         source.addEventListener('status', (ev) => {
           const snap = JSON.parse(ev.data);
           setupState.snapshot = snap;
+          if (el.toggleTeleprompterEnabled && typeof snap.teleprompterEnabled === 'boolean') {
+            el.toggleTeleprompterEnabled.checked = snap.teleprompterEnabled;
+          }
           if (Array.isArray(snap.soundEffects)) {
             setupState.soundEffects = snap.soundEffects;
             renderSoundEffects();
@@ -1796,6 +1817,7 @@
             liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
             liveReminderText: el.inputReminderText.value.trim(),
             readUsername: el.selectReadUsername.value === 'true',
+            teleprompterEnabled: el.toggleTeleprompterEnabled ? el.toggleTeleprompterEnabled.checked : false,
             teleprompterLlmProvider: el.selectTeleprompterLlmProvider ? el.selectTeleprompterLlmProvider.value : 'auto',
             teleprompterOpenRouterModel: el.inputTeleprompterOpenRouterModel
               ? (el.inputTeleprompterOpenRouterModel.value.trim() || 'deepseek/deepseek-v4.1-flash-1214')
@@ -1811,6 +1833,30 @@
           showNotice(el.configFeedback, err.message, 'err');
         }
       });
+
+      if (el.toggleTeleprompterEnabled) {
+        el.toggleTeleprompterEnabled.addEventListener('change', async () => {
+          const desired = el.toggleTeleprompterEnabled.checked;
+          hideNotice(el.configFeedback);
+          try {
+            const res = await apiFetch('/api/teleprompter/toggle', {
+              method: 'POST',
+              body: JSON.stringify({ enabled: desired }),
+            });
+            el.toggleTeleprompterEnabled.checked = Boolean(res.teleprompterEnabled);
+            showNotice(
+              el.configFeedback,
+              res.teleprompterEnabled
+                ? 'Đã bật Teleprompter AI nhắc thoại FPS.'
+                : 'Đã tắt Teleprompter AI (đã dừng Watchdog để tránh tốn token).',
+              res.teleprompterEnabled ? 'ok' : 'info'
+            );
+          } catch (err) {
+            el.toggleTeleprompterEnabled.checked = !desired;
+            showNotice(el.configFeedback, err.message, 'err');
+          }
+        });
+      }
 
       for (const btn of document.querySelectorAll('[data-test-type]')) {
         btn.addEventListener('click', async () => {

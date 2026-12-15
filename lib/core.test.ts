@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   SilenceWatchdog,
+  canTriggerTeleprompterAi,
   isOverlayMessageValid,
   pushRecentChat,
+  shouldArmTeleprompterWatchdog,
   verifyTeleprompterKey,
 } from './teleprompter.js';
 import {
@@ -26,11 +28,26 @@ import { splitContinuousByPunctuation } from './msedgeTts.js';
 import { normalizeMyInstantsUrl, detectUploadedAudioType } from './myinstants.js';
 import { verifyWebhookRequest } from './auth.js';
 
-test('Teleprompter auth enforces TELEPROMPTER_KEY, chat buffer keeps 8 items, and overlay filters < 2 chars', () => {
+test('Teleprompter auth enforces TELEPROMPTER_KEY, gating prevents token burn when OFF, and overlay filters < 2 chars', () => {
   assert.equal(verifyTeleprompterKey('secret123', '').authorized, false);
   assert.equal(verifyTeleprompterKey('', 'secret123').authorized, false);
   assert.equal(verifyTeleprompterKey('wrong', 'secret123').authorized, false);
   assert.equal(verifyTeleprompterKey('secret123', 'secret123').authorized, true);
+
+  assert.equal(canTriggerTeleprompterAi({ enabled: false }).allowed, false);
+  assert.equal(canTriggerTeleprompterAi({ enabled: true }).allowed, true);
+  assert.equal(
+    shouldArmTeleprompterWatchdog({ enabled: false, paused: false, authedClients: 2, tiktokStatus: 'connected' }),
+    false
+  );
+  assert.equal(
+    shouldArmTeleprompterWatchdog({ enabled: true, paused: true, authedClients: 1, tiktokStatus: 'connected' }),
+    false
+  );
+  assert.equal(
+    shouldArmTeleprompterWatchdog({ enabled: true, paused: false, authedClients: 1, tiktokStatus: 'disconnected' }),
+    true
+  );
 
   let history: ReturnType<typeof pushRecentChat> = [];
   for (let i = 1; i <= 10; i += 1) {

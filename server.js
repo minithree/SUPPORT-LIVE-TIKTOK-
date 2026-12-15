@@ -10,8 +10,10 @@ import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-co
 import { verifyWebhookRequest, maskSecret } from './lib/auth.js';
 import {
   SilenceWatchdog,
+  canTriggerTeleprompterAi,
   isOverlayMessageValid,
   pushRecentChat,
+  shouldArmTeleprompterWatchdog,
   verifyTeleprompterKey,
 } from './lib/teleprompter.js';
 import {
@@ -125,6 +127,7 @@ const DEFAULT_CONFIG = {
   liveReminderIntervalMin: 10,
   liveReminderText: 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!',
   bannedWords: [...DEFAULT_BANNED_WORDS],
+  teleprompterEnabled: String(process.env.TELEPROMPTER_ENABLED || '').trim().toLowerCase() === 'true',
   teleprompterLlmProvider: ['openrouter', 'gemini', 'auto'].includes(String(process.env.LLM_PROVIDER || 'auto').trim().toLowerCase())
     ? String(process.env.LLM_PROVIDER || 'auto').trim().toLowerCase()
     : 'auto',
@@ -210,6 +213,9 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     liveReminderIntervalMin: Number.isFinite(rawInterval) ? Math.max(5, Math.min(120, Math.round(rawInterval))) : 10,
     liveReminderText: String(raw?.liveReminderText ?? base.liveReminderText).replace(/\s+/g, ' ').trim().slice(0, 220) || DEFAULT_CONFIG.liveReminderText,
     bannedWords: rawBanned.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 200),
+    teleprompterEnabled: raw?.teleprompterEnabled !== undefined
+      ? Boolean(raw.teleprompterEnabled)
+      : Boolean(base.teleprompterEnabled),
     teleprompterLlmProvider: ['auto', 'openrouter', 'gemini'].includes(
       String(raw?.teleprompterLlmProvider ?? base.teleprompterLlmProvider ?? 'auto').trim().toLowerCase()
     )
@@ -340,6 +346,8 @@ function getSseSnapshot() {
     ttsVoice: activeConfig.ttsVoice,
     ttsSpeed: activeConfig.ttsSpeed,
     ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
+    teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
+    teleprompterClients: countAuthedTeleprompters(),
     webhookConfigured: Boolean(String(process.env.WEBHOOK_SECRET || '').trim()),
     soundEffects: soundEffects.map(toPublicSoundEffect),
     sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
@@ -671,6 +679,20 @@ function scheduleLiveReminder() {
 scheduleLiveReminder();
 
 async function triggerAiPrompt({ trigger = 'watchdog', gameTopic = currentGameTopic } = {}) {
+  const gate = canTriggerTeleprompterAi({ enabled: activeConfig.teleprompterEnabled });
+  if (!gate.allowed) {
+    silenceWatchdog.disarm();
+    broadcastWatchdogStatus();
+    if (trigger === 'manual') {
+      io.to('teleprompter_authed').emit('ai_prompt_error', {
+        error: gate.error,
+        trigger,
+      });
+      return { ok: false, error: gate.error };
+    }
+    return null;
+  }
+
   if (aiPromptInFlight) {
     return trigger === 'manual'
       ? { ok: false, error: 'AI đang tạo câu nói mới, vui lòng chờ giây lát.' }
@@ -710,8 +732,12 @@ async function triggerAiPrompt({ trigger = 'watchdog', gameTopic = currentGameTo
   } finally {
     aiPromptInFlight = false;
     io.to('teleprompter_authed').emit('ai_prompt_loading', { loading: false, trigger });
-    const shouldStayArmed =
-      (countAuthedTeleprompters() > 0 || state.tiktokStatus === 'connected') && !silenceWatchdog.paused;
+    const shouldStayArmed = shouldArmTeleprompterWatchdog({
+      enabled: activeConfig.teleprompterEnabled,
+      paused: silenceWatchdog.paused,
+      authedClients: countAuthedTeleprompters(),
+      tiktokStatus: state.tiktokStatus,
+    });
     silenceWatchdog.reset({ arm: shouldStayArmed });
     broadcastWatchdogStatus();
   }
@@ -720,6 +746,10 @@ async function triggerAiPrompt({ trigger = 'watchdog', gameTopic = currentGameTo
 const silenceWatchdog = new SilenceWatchdog({
   timeoutMs: WATCHDOG_TIMEOUT_MS,
   onSilence: () => {
+    if (!activeConfig.teleprompterEnabled) {
+      silenceWatchdog.disarm();
+      return;
+    }
     if (countAuthedTeleprompters() === 0 && state.tiktokStatus !== 'connected') {
       return;
     }
@@ -727,13 +757,56 @@ const silenceWatchdog = new SilenceWatchdog({
   },
 });
 
+if (!activeConfig.teleprompterEnabled) {
+  silenceWatchdog.setPaused(true);
+}
+
+function syncTeleprompterState(prevEnabled, { logChange = true } = {}) {
+  const enabled = Boolean(activeConfig.teleprompterEnabled);
+  if (!enabled) {
+    silenceWatchdog.setPaused(true);
+    silenceWatchdog.disarm();
+  } else {
+    if (prevEnabled === false) {
+      silenceWatchdog.setPaused(false);
+    }
+    const shouldArm = shouldArmTeleprompterWatchdog({
+      enabled: true,
+      paused: silenceWatchdog.paused,
+      authedClients: countAuthedTeleprompters(),
+      tiktokStatus: state.tiktokStatus,
+    });
+    silenceWatchdog.reset({ arm: shouldArm });
+  }
+
+  if (logChange && prevEnabled !== enabled) {
+    pushLog({
+      type: 'system',
+      label: 'TELEPROMPTER',
+      text: enabled
+        ? 'Đã bật Teleprompter AI nhắc thoại FPS.'
+        : 'Đã tắt Teleprompter AI (dừng Watchdog để không tốn token).',
+    });
+  }
+
+  io.to('teleprompter_authed').emit('teleprompter:enabled', {
+    enabled,
+    watchdog: silenceWatchdog.getSnapshot(),
+  });
+  broadcastWatchdogStatus();
+}
+
 function recordTeleprompterChat({ user, text }) {
   const prevLen = recentChats.length;
   recentChats = pushRecentChat(recentChats, { user, text }, 8);
   const latest = recentChats[recentChats.length - 1] || null;
   if (latest && (recentChats.length !== prevLen || latest.text === String(text || '').replace(/\s+/g, ' ').trim())) {
-    const shouldArm =
-      (countAuthedTeleprompters() > 0 || state.tiktokStatus === 'connected') && !silenceWatchdog.paused;
+    const shouldArm = shouldArmTeleprompterWatchdog({
+      enabled: activeConfig.teleprompterEnabled,
+      paused: silenceWatchdog.paused,
+      authedClients: countAuthedTeleprompters(),
+      tiktokStatus: state.tiktokStatus,
+    });
     silenceWatchdog.reset({ arm: shouldArm });
     io.to('teleprompter_authed').emit('tiktok_chat', {
       message: latest,
@@ -812,7 +885,7 @@ async function connectTikTok(rawUsername) {
     state.roomId = String(connState?.roomId || '');
     state.lastError = '';
     pushLog({ type: 'system', text: `Đã kết nối kênh @${cleanUser}` });
-    if (!silenceWatchdog.paused) {
+    if (activeConfig.teleprompterEnabled && !silenceWatchdog.paused) {
       silenceWatchdog.reset({ arm: true });
       broadcastWatchdogStatus();
     }
@@ -1004,11 +1077,14 @@ io.on('connection', (socket) => {
     reason: 'ok',
   });
 
-  if (!silenceWatchdog.paused && !silenceWatchdog.armed) {
+  if (activeConfig.teleprompterEnabled && !silenceWatchdog.paused && !silenceWatchdog.armed) {
     silenceWatchdog.reset({ arm: true });
+  } else if (!activeConfig.teleprompterEnabled) {
+    silenceWatchdog.disarm();
   }
 
   socket.emit('teleprompter:init', {
+    teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     recentChats,
     currentPrompt: currentAiPrompt,
     gameTopic: currentGameTopic,
@@ -1047,6 +1123,24 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('set_teleprompter_enabled', (payload = {}, ack) => {
+    if (!socket.data.teleprompterAuthorized) {
+      if (typeof ack === 'function') ack({ ok: false, error: 'Chưa xác thực TELEPROMPTER_KEY.' });
+      return;
+    }
+    const prevEnabled = Boolean(activeConfig.teleprompterEnabled);
+    const nextEnabled = typeof payload?.enabled === 'boolean' ? payload.enabled : !prevEnabled;
+    activeConfig = saveConfigStore({
+      ...activeConfig,
+      teleprompterEnabled: nextEnabled,
+    });
+    syncTeleprompterState(prevEnabled, { logChange: true });
+    broadcastStatus();
+    if (typeof ack === 'function') {
+      ack({ ok: true, enabled: activeConfig.teleprompterEnabled });
+    }
+  });
+
   socket.on('set_topic', (payload = {}) => {
     if (!socket.data.teleprompterAuthorized) return;
     if (typeof payload?.gameTopic === 'string' && payload.gameTopic.trim()) {
@@ -1057,6 +1151,11 @@ io.on('connection', (socket) => {
 
   socket.on('toggle_watchdog', (payload = {}) => {
     if (!socket.data.teleprompterAuthorized) return;
+    if (!activeConfig.teleprompterEnabled) {
+      silenceWatchdog.setPaused(true);
+      broadcastWatchdogStatus();
+      return;
+    }
     const nextPaused = typeof payload?.paused === 'boolean' ? payload.paused : !silenceWatchdog.paused;
     silenceWatchdog.setPaused(nextPaused);
     if (!nextPaused) {
@@ -1142,6 +1241,7 @@ app.get('/api/health', (_req, res) => {
     setupClients: sseClients.setup.size,
     queueSize: liveSpeechQueue.size(),
     ttsProvider: activeConfig.ttsProvider,
+    teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     overlayClients: countOverlayClients(),
     watchdog: silenceWatchdog.getSnapshot(),
@@ -1186,17 +1286,36 @@ app.get('/api/config', (_req, res) => {
 
 app.post('/api/config', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const prevEnabled = Boolean(activeConfig.teleprompterEnabled);
   activeConfig = saveConfigStore(sanitizeConfig(body, activeConfig));
   if (typeof body.ttsApiKey === 'string' && body.ttsApiKey.trim()) {
     runtimeTtsApiKey = body.ttsApiKey.trim();
   }
   scheduleLiveReminder();
+  syncTeleprompterState(prevEnabled, { logChange: true });
   io.to('teleprompter_authed').emit('teleprompter:model', {
     aiModel: activeConfig.teleprompterOpenRouterModel,
     aiProvider: activeConfig.teleprompterLlmProvider,
   });
   broadcastStatus();
   res.json({ ok: true, config: toPublicConfig() });
+});
+
+app.post('/api/teleprompter/toggle', (req, res) => {
+  const prevEnabled = Boolean(activeConfig.teleprompterEnabled);
+  const nextEnabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !prevEnabled;
+  activeConfig = saveConfigStore({
+    ...activeConfig,
+    teleprompterEnabled: nextEnabled,
+  });
+  syncTeleprompterState(prevEnabled, { logChange: true });
+  broadcastStatus();
+  res.json({
+    ok: true,
+    teleprompterEnabled: activeConfig.teleprompterEnabled,
+    watchdog: silenceWatchdog.getSnapshot(),
+    config: toPublicConfig(),
+  });
 });
 
 app.get('/api/gifts', (_req, res) => {

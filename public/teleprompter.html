@@ -275,6 +275,37 @@
       color: var(--text-primary);
     }
 
+    .watchdog-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .power-btn {
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    .power-btn.is-on {
+      border-color: rgba(34, 197, 94, 0.55);
+      background-color: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+    }
+
+    .power-btn.is-off {
+      border-color: rgba(239, 68, 68, 0.45);
+      background-color: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+    }
+
     /* Prominent AI Prompt Box */
     .prompt-card {
       background-color: var(--bg-surface);
@@ -472,7 +503,12 @@
           <span id="socket-dot" class="telemetry-dot" aria-hidden="true"></span>
           <span id="socket-label">Đang kết nối Socket...</span>
         </span>
-        <time id="live-clock" class="clock-display mono" aria-label="Đồng hồ thời gian thực">00:00:00</time>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button id="btn-teleprompter-power" type="button" class="power-btn is-off" aria-pressed="false">
+            AI: ĐANG TẮT
+          </button>
+          <time id="live-clock" class="clock-display mono" aria-label="Đồng hồ thời gian thực">00:00:00</time>
+        </div>
       </div>
       <div class="status-row-sub">
         <span id="tiktok-label" class="meta-text">TikTok: Chưa kết nối</span>
@@ -535,6 +571,7 @@
       const liveClock = document.getElementById('live-clock');
 
       const topicButtons = Array.from(document.querySelectorAll('.topic-btn'));
+      const btnTeleprompterPower = document.getElementById('btn-teleprompter-power');
       const btnWatchdogToggle = document.getElementById('btn-watchdog-toggle');
       const watchdogLabel = document.getElementById('watchdog-label');
 
@@ -551,6 +588,7 @@
 
       let isAuthorized = false;
       let isLoadingPrompt = false;
+      let teleprompterEnabled = false;
       let currentTopic = 'VALORANT / CS2';
       let currentAiModel = 'deepseek/deepseek-v4.1-flash-1214';
       let watchdogState = { timeoutMs: 20000, armed: false, paused: false, deadlineAt: null };
@@ -567,6 +605,13 @@
       setInterval(updateClock, 1000);
 
       function renderWatchdogLabel() {
+        if (!teleprompterEnabled) {
+          watchdogLabel.textContent = 'AI đang tắt';
+          btnWatchdogToggle.disabled = true;
+          btnWatchdogToggle.setAttribute('aria-pressed', 'true');
+          return;
+        }
+        btnWatchdogToggle.disabled = false;
         if (watchdogState.paused) {
           watchdogLabel.textContent = 'Watchdog: Tạm dừng';
           btnWatchdogToggle.setAttribute('aria-pressed', 'true');
@@ -693,8 +738,26 @@
         }
       }
 
+      function renderTeleprompterPower() {
+        btnTeleprompterPower.classList.toggle('is-on', teleprompterEnabled);
+        btnTeleprompterPower.classList.toggle('is-off', !teleprompterEnabled);
+        btnTeleprompterPower.setAttribute('aria-pressed', teleprompterEnabled ? 'true' : 'false');
+        btnTeleprompterPower.textContent = teleprompterEnabled ? 'AI: ĐANG BẬT' : 'AI: ĐANG TẮT';
+        if (!promptTextEl.dataset.hasPrompt) {
+          promptTextEl.textContent = teleprompterEnabled
+            ? 'Sẵn sàng nhắc thoại FPS. Bấm nút bên dưới hoặc đợi 20 giây im lặng.'
+            : 'Teleprompter AI đang tắt để tiết kiệm token. Bấm "AI: ĐANG TẮT" ở trên để bật lại.';
+        }
+        renderWatchdogLabel();
+        updateManualButtonState();
+      }
+
       function updateManualButtonState() {
-        btnManualPrompt.disabled = !isAuthorized || !socket.connected || isLoadingPrompt;
+        btnManualPrompt.disabled = !isAuthorized || !socket.connected || !teleprompterEnabled || isLoadingPrompt;
+        if (!teleprompterEnabled) {
+          btnManualPrompt.textContent = '⏸ AI ĐANG TẮT — TIẾT KIỆM TOKEN';
+          return;
+        }
         btnManualPrompt.textContent = isLoadingPrompt
           ? '⏳ ĐANG TẠO CÂU NÓI MỚI...'
           : '⚡ GỢI Ý CÂU NÓI MỚI';
@@ -757,6 +820,7 @@
 
       socket.on('teleprompter:init', (payload) => {
         if (!isAuthorized || !payload) return;
+        teleprompterEnabled = Boolean(payload.teleprompterEnabled);
         if (payload.aiModel) currentAiModel = payload.aiModel;
         renderTopicButtons(payload.gameTopic);
         renderChats(payload.recentChats);
@@ -766,8 +830,20 @@
         }
         if (payload.watchdog) {
           watchdogState = payload.watchdog;
-          renderWatchdogLabel();
         }
+        renderTeleprompterPower();
+      });
+
+      socket.on('teleprompter:enabled', (payload) => {
+        if (!isAuthorized || !payload) return;
+        teleprompterEnabled = Boolean(payload.enabled);
+        if (payload.watchdog) {
+          watchdogState = payload.watchdog;
+        }
+        if (teleprompterEnabled) {
+          aiErrorBox.classList.add('hidden');
+        }
+        renderTeleprompterPower();
       });
 
       socket.on('teleprompter:model', (payload) => {
@@ -829,13 +905,25 @@
         });
       }
 
+      btnTeleprompterPower.addEventListener('click', () => {
+        if (!isAuthorized || !socket.connected) return;
+        const desired = !teleprompterEnabled;
+        socket.emit('set_teleprompter_enabled', { enabled: desired }, (ack) => {
+          if (ack && ack.ok) {
+            teleprompterEnabled = Boolean(ack.enabled);
+            if (teleprompterEnabled) aiErrorBox.classList.add('hidden');
+            renderTeleprompterPower();
+          }
+        });
+      });
+
       btnWatchdogToggle.addEventListener('click', () => {
-        if (!isAuthorized) return;
+        if (!isAuthorized || !teleprompterEnabled) return;
         socket.emit('toggle_watchdog', { paused: !watchdogState.paused });
       });
 
       btnManualPrompt.addEventListener('click', () => {
-        if (!isAuthorized || isLoadingPrompt || !socket.connected) return;
+        if (!isAuthorized || !teleprompterEnabled || isLoadingPrompt || !socket.connected) return;
         aiErrorBox.classList.add('hidden');
         isLoadingPrompt = true;
         updateManualButtonState();
