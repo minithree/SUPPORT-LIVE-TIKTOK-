@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VALORANT Agent Wheel · OBS Overlay</title>
+  <meta name="description" content="Overlay vòng quay Pick Agent VALORANT nền trong suốt cho OBS / TikTok LIVE Studio." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --card-bg: rgba(9, 13, 22, 0.92);
+      --panel-bg: rgba(15, 23, 42, 0.94);
+      --border-subtle: rgba(148, 163, 184, 0.28);
+      --border-active: rgba(250, 204, 21, 0.65);
+      --border-locked: rgba(52, 211, 153, 0.68);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent-yellow: #fde047;
+      --accent-emerald: #34d399;
+      --accent-red: #f87171;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      background-color: transparent !important;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stage {
+      width: 100%;
+      height: 100%;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    .stage.pos-top {
+      justify-content: flex-start;
+    }
+
+    .stage.pos-center {
+      justify-content: center;
+      align-items: center;
+    }
+
+    .widget {
+      width: 430px;
+      max-width: calc(100vw - 48px);
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: border-color 180ms ease, width 200ms ease, opacity 180ms ease;
+    }
+
+    .widget.is-queued {
+      border-color: var(--border-active);
+    }
+
+    .widget.is-spinning {
+      width: 460px;
+      border-color: var(--border-active);
+    }
+
+    .widget.is-result {
+      border-color: var(--border-locked);
+    }
+
+    .widget.is-auth-locked {
+      border-color: rgba(248, 113, 113, 0.65);
+    }
+
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hud-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .hud-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .status-tag {
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background-color: rgba(15, 23, 42, 0.85);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .status-tag.is-on {
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--accent-emerald);
+      background-color: rgba(6, 78, 59, 0.45);
+    }
+
+    .status-tag.is-off {
+      border-color: rgba(148, 163, 184, 0.35);
+      color: var(--text-muted);
+    }
+
+    .hud-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .queue-banner {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background-color: rgba(250, 204, 21, 0.1);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+    }
+
+    .queue-banner-label {
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--accent-yellow);
+      text-transform: uppercase;
+    }
+
+    .queue-banner-detail {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    .wheel-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding-top: 6px;
+    }
+
+    .wheel-pointer {
+      width: 0;
+      height: 0;
+      border-left: 11px solid transparent;
+      border-right: 11px solid transparent;
+      border-top: 18px solid var(--accent-yellow);
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
+      margin-bottom: -10px;
+      z-index: 2;
+    }
+
+    .wheel-canvas {
+      width: 340px;
+      height: 340px;
+      max-width: 100%;
+      display: block;
+    }
+
+    .spin-caption {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .result-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background-color: var(--panel-bg);
+      border: 1px solid var(--border-locked);
+    }
+
+    .result-kicker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--accent-emerald);
+      text-transform: uppercase;
+    }
+
+    .result-role {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background-color: rgba(15, 23, 42, 0.9);
+    }
+
+    .result-agent {
+      font-size: 1.85rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      line-height: 1.1;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .result-donor {
+      font-size: 0.86rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .auth-box {
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background-color: rgba(127, 29, 29, 0.35);
+      color: #fecaca;
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+
+    .idle-hint {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .widget { transition: none; }
+    }
+  </style>
+</head>
+<body data-wheel-state="idle">
+  <main id="wheel-stage" class="stage">
+    <section id="wheel-widget" class="widget" aria-live="polite" aria-atomic="true">
+      <header class="hud-header">
+        <div class="hud-title-group">
+          <span class="hud-title">VALORANT WHEEL</span>
+          <span id="wheel-status-tag" class="status-tag is-off">TẮT</span>
+        </div>
+        <div class="hud-meta mono">
+          <span id="wheel-threshold-text">≥ 50 XU</span>
+          <span aria-hidden="true">·</span>
+          <span id="wheel-queue-count">0 ván sau</span>
+        </div>
+      </header>
+
+      <div id="auth-lock-box" class="auth-box hidden">
+        Truy cập Overlay bị khóa: hãy thêm <span class="mono">?key=...</span> khớp <span class="mono">OVERLAY_API_KEY</span> trên Railway.
+      </div>
+
+      <div id="idle-hint" class="idle-hint">
+        Tặng quà hoặc donate từ 50 xu trở lên để quay Pick Agent cho ván sau.
+      </div>
+
+      <div id="queue-banner" class="queue-banner hidden">
+        <span id="queue-banner-label" class="queue-banner-label">NEXT MATCH AGENT LOCKED</span>
+        <span id="queue-banner-detail" class="queue-banner-detail"></span>
+      </div>
+
+      <div id="wheel-canvas-wrap" class="wheel-stage hidden">
+        <div class="wheel-pointer" aria-hidden="true"></div>
+        <canvas id="wheel-canvas" class="wheel-canvas" width="680" height="680" aria-label="Vòng quay Agent VALORANT"></canvas>
+        <div id="spin-caption" class="spin-caption"></div>
+      </div>
+
+      <div id="result-card" class="result-card hidden">
+        <div class="result-kicker">
+          <span>AGENT VÁN SAU ĐÃ CHỐT</span>
+          <span id="result-role" class="result-role">Duelist</span>
+        </div>
+        <div id="result-agent" class="result-agent">JETT</div>
+        <div id="result-donor" class="result-donor"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const DEFAULT_AGENTS = [
+        { name: 'Jett', role: 'Duelist', color: '#38bdf8' },
+        { name: 'Reyna', role: 'Duelist', color: '#c084fc' },
+        { name: 'Phoenix', role: 'Duelist', color: '#fb923c' },
+        { name: 'Raze', role: 'Duelist', color: '#f97316' },
+        { name: 'Yoru', role: 'Duelist', color: '#60a5fa' },
+        { name: 'Neon', role: 'Duelist', color: '#22d3ee' },
+        { name: 'Iso', role: 'Duelist', color: '#818cf8' },
+        { name: 'Waylay', role: 'Duelist', color: '#f472b6' },
+        { name: 'Hush', role: 'Duelist', color: '#94a3b8' },
+        { name: 'Sova', role: 'Initiator', color: '#38bdf8' },
+        { name: 'Breach', role: 'Initiator', color: '#f59e0b' },
+        { name: 'Skye', role: 'Initiator', color: '#4ade80' },
+        { name: 'KAY/O', role: 'Initiator', color: '#60a5fa' },
+        { name: 'Fade', role: 'Initiator', color: '#a78bfa' },
+        { name: 'Gekko', role: 'Initiator', color: '#a3e635' },
+        { name: 'Tejo', role: 'Initiator', color: '#fbbf24' },
+        { name: 'Brimstone', role: 'Controller', color: '#ea580c' },
+        { name: 'Viper', role: 'Controller', color: '#22c55e' },
+        { name: 'Omen', role: 'Controller', color: '#818cf8' },
+        { name: 'Astra', role: 'Controller', color: '#c084fc' },
+        { name: 'Harbor', role: 'Controller', color: '#2dd4bf' },
+        { name: 'Clove', role: 'Controller', color: '#f472b6' },
+        { name: 'Miks', role: 'Controller', color: '#38bdf8' },
+        { name: 'Sage', role: 'Sentinel', color: '#2dd4bf' },
+        { name: 'Cypher', role: 'Sentinel', color: '#cbd5e1' },
+        { name: 'Killjoy', role: 'Sentinel', color: '#facc15' },
+        { name: 'Chamber', role: 'Sentinel', color: '#fbbf24' },
+        { name: 'Deadlock', role: 'Sentinel', color: '#94a3b8' },
+        { name: 'Vyse', role: 'Sentinel', color: '#a78bfa' },
+        { name: 'Veto', role: 'Sentinel', color: '#f87171' },
+      ];
+
+      const params = new URLSearchParams(window.location.search);
+      const overlayKey = params.get('key') || '';
+      const poolQuery = params.get('pool') || '';
+      const rolesQuery = params.get('roles') || '';
+      const excludeQuery = params.get('exclude') || '';
+      const posQuery = (params.get('pos') || 'bottom').toLowerCase();
+      const hideWhenOff = params.get('hideWhenOff') === '1';
+      const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const stage = document.getElementById('wheel-stage');
+      const widget = document.getElementById('wheel-widget');
+      const statusTag = document.getElementById('wheel-status-tag');
+      const thresholdText = document.getElementById('wheel-threshold-text');
+      const queueCountEl = document.getElementById('wheel-queue-count');
+      const authLockBox = document.getElementById('auth-lock-box');
+      const idleHint = document.getElementById('idle-hint');
+      const queueBanner = document.getElementById('queue-banner');
+      const queueBannerDetail = document.getElementById('queue-banner-detail');
+      const wheelWrap = document.getElementById('wheel-canvas-wrap');
+      const canvas = document.getElementById('wheel-canvas');
+      const ctx = canvas.getContext('2d');
+      const spinCaption = document.getElementById('spin-caption');
+      const resultCard = document.getElementById('result-card');
+      const resultRole = document.getElementById('result-role');
+      const resultAgent = document.getElementById('result-agent');
+      const resultDonor = document.getElementById('result-donor');
+
+      if (posQuery === 'top') stage.classList.add('pos-top');
+      else if (posQuery === 'center') stage.classList.add('pos-center');
+
+      const appState = {
+        authorized: true,
+        enabled: false,
+        minCoins: 50,
+        queue: [],
+        activePool: DEFAULT_AGENTS.map((a) => a.name),
+        agentsMeta: DEFAULT_AGENTS,
+        currentSpin: null,
+        lastResult: null,
+        rotationRad: 0,
+        animFrameId: null,
+        activeSpinId: null,
+        socketConnected: false,
+      };
+
+      function getPoolItems() {
+        const metaByName = new Map((appState.agentsMeta || DEFAULT_AGENTS).map((a) => [a.name.toLowerCase(), a]));
+        const names = Array.isArray(appState.activePool) && appState.activePool.length > 0
+          ? appState.activePool
+          : DEFAULT_AGENTS.map((a) => a.name);
+        return names.map((name) => metaByName.get(String(name).toLowerCase()) || {
+          name,
+          role: 'Agent',
+          color: '#38bdf8',
+        });
+      }
+
+      function drawWheel(rotationRad) {
+        if (!ctx) return;
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const w = canvas.width;
+        const h = canvas.height;
+        const cx = w / 2;
+        const cy = h / 2;
+        const radius = w * 0.46;
+        const arc = (Math.PI * 2) / count;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Outer ring
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 12, 0, Math.PI * 2);
+        ctx.fillStyle = '#090d16';
+        ctx.fill();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+        ctx.stroke();
+        ctx.restore();
+
+        for (let i = 0; i < count; i += 1) {
+          const item = pool[i];
+          const startAngle = rotationRad + i * arc;
+          const endAngle = startAngle + arc;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, radius, startAngle, endAngle);
+          ctx.closePath();
+          ctx.fillStyle = i % 2 === 0 ? '#111827' : '#172236';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.stroke();
+
+          // Colored outer tip band per role/agent
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius - 4, startAngle + 0.01, endAngle - 0.01);
+          ctx.lineWidth = 10;
+          ctx.strokeStyle = item.color || '#38bdf8';
+          ctx.stroke();
+
+          // Agent label along radius
+          const midAngle = startAngle + arc / 2;
+          ctx.translate(cx, cy);
+          ctx.rotate(midAngle);
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = count > 20 ? '700 20px "Plus Jakarta Sans", sans-serif' : '700 24px "Plus Jakarta Sans", sans-serif';
+          ctx.fillText(item.name.toUpperCase(), radius - 22, 0);
+          ctx.restore();
+        }
+
+        // Center hub
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+        ctx.fillStyle = '#090d16';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#fde047';
+        ctx.stroke();
+
+        ctx.fillStyle = '#fde047';
+        ctx.font = '800 18px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('NEXT', cx, cy);
+        ctx.restore();
+      }
+
+      function computeTargetRotation(pickedAgentName, currentRad) {
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const arc = (Math.PI * 2) / count;
+        let idx = pool.findIndex((a) => a.name.toLowerCase() === String(pickedAgentName || '').toLowerCase());
+        if (idx < 0) idx = 0;
+
+        // Top pointer sits at -Math.PI / 2 in Canvas coordinates.
+        // Center of wedge idx is rotation + (idx + 0.5) * arc.
+        const desiredMod = ((-Math.PI / 2) - (idx + 0.5) * arc);
+        const twoPi = Math.PI * 2;
+        const normCurrent = ((currentRad % twoPi) + twoPi) % twoPi;
+        const normDesired = ((desiredMod % twoPi) + twoPi) % twoPi;
+        let delta = normDesired - normCurrent;
+        if (delta <= 0) delta += twoPi;
+        const extraSpins = twoPi * 6;
+        return currentRad + extraSpins + delta;
+      }
+
+      function startWheelSpinAnimation(job) {
+        if (!job) return;
+        if (appState.activeSpinId === job.id) return;
+        appState.activeSpinId = job.id;
+
+        if (appState.animFrameId) {
+          cancelAnimationFrame(appState.animFrameId);
+          appState.animFrameId = null;
+        }
+
+        const durationMs = prefersReducedMotion ? 150 : Math.max(1500, Number(job.spinDurationMs) || 5500);
+        const startRad = appState.rotationRad;
+        const targetRad = computeTargetRotation(job.pickedAgent, startRad);
+        const startedAt = performance.now();
+
+        function easeOutQuint(t) {
+          return 1 - Math.pow(1 - t, 5);
+        }
+
+        function tick(now) {
+          const elapsed = now - startedAt;
+          const progress = Math.min(1, elapsed / durationMs);
+          const eased = easeOutQuint(progress);
+          appState.rotationRad = startRad + (targetRad - startRad) * eased;
+          drawWheel(appState.rotationRad);
+
+          if (progress < 1) {
+            appState.animFrameId = requestAnimationFrame(tick);
+          } else {
+            appState.animFrameId = null;
+          }
+        }
+
+        drawWheel(appState.rotationRad);
+        appState.animFrameId = requestAnimationFrame(tick);
+      }
+
+      function renderOverlay() {
+        if (!appState.authorized) {
+          document.body.setAttribute('data-wheel-state', 'locked');
+          widget.className = 'widget is-auth-locked';
+          widget.classList.remove('hidden');
+          authLockBox.classList.remove('hidden');
+          idleHint.classList.add('hidden');
+          queueBanner.classList.add('hidden');
+          wheelWrap.classList.add('hidden');
+          resultCard.classList.add('hidden');
+          return;
+        }
+
+        authLockBox.classList.add('hidden');
+        statusTag.textContent = appState.enabled ? 'BẬT' : 'TẮT';
+        statusTag.className = 'status-tag ' + (appState.enabled ? 'is-on' : 'is-off');
+        thresholdText.textContent = `≥ ${appState.minCoins || 50} XU`;
+        const qLen = Array.isArray(appState.queue) ? appState.queue.length : 0;
+        queueCountEl.textContent = `${qLen} ván sau`;
+
+        const isSpinning = Boolean(appState.currentSpin);
+        const hasQueue = qLen > 0;
+        const hasResult = Boolean(appState.lastResult);
+
+        if (hideWhenOff && !appState.enabled && !isSpinning && !hasQueue && !hasResult) {
+          widget.classList.add('hidden');
+        } else {
+          widget.classList.remove('hidden');
+        }
+
+        widget.classList.remove('is-queued', 'is-spinning', 'is-result', 'is-auth-locked');
+
+        if (isSpinning) {
+          document.body.setAttribute('data-wheel-state', 'spinning');
+          document.body.setAttribute('data-agent', appState.currentSpin.pickedAgent || '');
+          widget.classList.add('is-spinning');
+          idleHint.classList.add('hidden');
+          wheelWrap.classList.remove('hidden');
+          resultCard.classList.add('hidden');
+          spinCaption.textContent = `Đang quay Agent ván sau · ${appState.currentSpin.donor} (${appState.currentSpin.coins} xu)`;
+          if (hasQueue) {
+            queueBanner.classList.remove('hidden');
+            queueBannerDetail.textContent = `Còn ${qLen} lượt chờ quay sau lượt này`;
+          } else {
+            queueBanner.classList.add('hidden');
+          }
+          startWheelSpinAnimation(appState.currentSpin);
+          return;
+        }
+
+        if (hasQueue) {
+          const nextJob = appState.queue[0];
+          document.body.setAttribute('data-wheel-state', 'queued');
+          widget.classList.add('is-queued');
+          idleHint.classList.add('hidden');
+          wheelWrap.classList.add('hidden');
+          queueBanner.classList.remove('hidden');
+          queueBannerDetail.textContent = `${nextJob.donor} · ${nextJob.coins} xu (${nextJob.giftName})`;
+        } else {
+          queueBanner.classList.add('hidden');
+          wheelWrap.classList.add('hidden');
+        }
+
+        if (hasResult) {
+          const res = appState.lastResult;
+          if (!hasQueue) {
+            document.body.setAttribute('data-wheel-state', 'result');
+          }
+          document.body.setAttribute('data-agent', res.pickedAgent || '');
+          widget.classList.add('is-result');
+          idleHint.classList.add('hidden');
+          resultCard.classList.remove('hidden');
+          resultAgent.textContent = String(res.pickedAgent || '').toUpperCase();
+          resultRole.textContent = res.pickedRole || 'Agent';
+          resultRole.style.borderColor = res.pickedColor || 'rgba(148, 163, 184, 0.35)';
+          resultRole.style.color = res.pickedColor || '#f8fafc';
+          resultDonor.textContent = `Đặt bởi ${res.donor} · ${res.coins} xu (${res.giftName})`;
+        } else {
+          resultCard.classList.add('hidden');
+          if (!hasQueue) {
+            document.body.setAttribute('data-wheel-state', appState.enabled ? 'idle' : 'off');
+            document.body.removeAttribute('data-agent');
+            idleHint.classList.remove('hidden');
+            idleHint.textContent = appState.enabled
+              ? 'Đang bật: tặng quà / donate từ 50 xu sẽ khóa 1 lượt quay Agent ván sau.'
+              : 'Đang tắt: bật trong Setup để nhận lượt quay Agent >= 50 xu.';
+          }
+        }
+      }
+
+      function applyStateSnapshot(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        if (typeof payload.enabled === 'boolean') appState.enabled = payload.enabled;
+        if (typeof payload.minCoins === 'number') appState.minCoins = payload.minCoins;
+        if (Array.isArray(payload.activePool)) appState.activePool = payload.activePool;
+        if (Array.isArray(payload.agents)) appState.agentsMeta = payload.agents;
+        if (Array.isArray(payload.queue)) appState.queue = payload.queue;
+        if (payload.currentSpin !== undefined) appState.currentSpin = payload.currentSpin;
+        if (payload.lastResult !== undefined) appState.lastResult = payload.lastResult;
+        renderOverlay();
+      }
+
+      async function pollHttpStateFallback() {
+        if (!appState.authorized || appState.socketConnected) return;
+        try {
+          const qs = new URLSearchParams();
+          if (poolQuery) qs.set('pool', poolQuery);
+          if (rolesQuery) qs.set('roles', rolesQuery);
+          if (excludeQuery) qs.set('exclude', excludeQuery);
+          const url = '/api/overlay/valorant-wheel/state' + (qs.toString() ? `?${qs.toString()}` : '');
+          const res = await fetch(url);
+          if (!res.ok) return;
+          const data = await res.json();
+          applyStateSnapshot(data);
+        } catch {
+          // ignore transient poll failure
+        }
+      }
+
+      drawWheel(0);
+      renderOverlay();
+
+      const socket = window.io({
+        auth: {
+          role: 'valorant-wheel',
+          key: overlayKey,
+        },
+        query: {
+          role: 'valorant-wheel',
+          key: overlayKey,
+          pool: poolQuery,
+          roles: rolesQuery,
+          exclude: excludeQuery,
+        },
+        reconnection: true,
+        reconnectionDelay: 1000,
+      });
+
+      socket.on('connect', () => {
+        appState.socketConnected = true;
+      });
+
+      socket.on('disconnect', () => {
+        appState.socketConnected = false;
+      });
+
+      socket.on('valorant_wheel:auth', (data) => {
+        appState.authorized = Boolean(data?.authorized);
+        renderOverlay();
+      });
+
+      socket.on('valorant_wheel:init', (data) => {
+        appState.authorized = true;
+        applyStateSnapshot(data);
+      });
+
+      socket.on('valorant_wheel:state', (data) => {
+        if (!appState.authorized) return;
+        applyStateSnapshot(data);
+      });
+
+      socket.on('valorant_wheel:queued', (data) => {
+        if (!appState.authorized) return;
+        if (Array.isArray(data?.queue)) appState.queue = data.queue;
+        renderOverlay();
+      });
+
+      socket.on('valorant_wheel:spin', (data) => {
+        if (!appState.authorized) return;
+        if (Array.isArray(data?.queue)) appState.queue = data.queue;
+        if (data?.job) appState.currentSpin = data.job;
+        renderOverlay();
+      });
+
+      socket.on('valorant_wheel:result', (data) => {
+        if (!appState.authorized) return;
+        if (data?.job) appState.lastResult = data.job;
+        appState.currentSpin = null;
+        renderOverlay();
+      });
+
+      socket.on('valorant_wheel:cleared', () => {
+        if (!appState.authorized) return;
+        appState.queue = [];
+        appState.currentSpin = null;
+        appState.activeSpinId = null;
+        renderOverlay();
+      });
+
+      setInterval(pollHttpStateFallback, 4000);
+    })();
+  </script>
+</body>
+</html>

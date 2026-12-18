@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "PORT=3000 node server.js",
     "start": "node server.js",
-    "build": "node --check server.js && node --check lib/auth.js && node --check lib/googleTts.js && node --check lib/llmPrompt.js && node --check lib/msedgeTts.js && node --check lib/myinstants.js && node --check lib/openaiTts.js && node --check lib/piperTts.js && node --check lib/priorityQueue.js && node --check lib/soundOfTextTts.js && node --check lib/teleprompter.js && node --check lib/textFilter.js && node --check lib/textreadTts.js && node --check lib/tiktokPayload.js && node --check lib/ttsModels.js && node --check lib/ttsRouter.js && node --check lib/wav.js",
+    "build": "node --check server.js && node --check lib/auth.js && node --check lib/googleTts.js && node --check lib/llmPrompt.js && node --check lib/msedgeTts.js && node --check lib/myinstants.js && node --check lib/openaiTts.js && node --check lib/piperTts.js && node --check lib/priorityQueue.js && node --check lib/soundOfTextTts.js && node --check lib/teleprompter.js && node --check lib/textFilter.js && node --check lib/textreadTts.js && node --check lib/tiktokPayload.js && node --check lib/ttsModels.js && node --check lib/ttsRouter.js && node --check lib/valorantWheel.js && node --check lib/wav.js",
     "lint": "tsc --noEmit",
     "test": "npx --yes tsx --test lib/core.test.ts"
   },

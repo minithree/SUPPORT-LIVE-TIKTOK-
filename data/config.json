@@ -50,5 +50,9 @@
   ],
   "teleprompterEnabled": false,
   "teleprompterLlmProvider": "auto",
-  "teleprompterOpenRouterModel": "deepseek/deepseek-v4.1-flash-1214"
+  "teleprompterOpenRouterModel": "deepseek/deepseek-v4.1-flash-1214",
+  "valorantWheelEnabled": false,
+  "valorantWheelVndPerCoin": 350,
+  "valorantWheelRoles": [],
+  "valorantWheelExcluded": []
 }

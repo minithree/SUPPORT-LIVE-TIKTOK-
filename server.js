@@ -48,6 +48,13 @@ import {
   extractTikTokUser,
   extractViewerCount,
 } from './lib/tiktokPayload.js';
+import {
+  DEFAULT_VND_PER_COIN,
+  WHEEL_SPIN_DURATION_MS,
+  ValorantWheelManager,
+  normalizeAgentNames,
+  normalizeAgentRoles,
+} from './lib/valorantWheel.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -132,6 +139,10 @@ const DEFAULT_CONFIG = {
     ? String(process.env.LLM_PROVIDER || 'auto').trim().toLowerCase()
     : 'auto',
   teleprompterOpenRouterModel: String(process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL).trim() || DEFAULT_OPENROUTER_MODEL,
+  valorantWheelEnabled: String(process.env.VALORANT_WHEEL_ENABLED || '').trim().toLowerCase() === 'true',
+  valorantWheelVndPerCoin: DEFAULT_VND_PER_COIN,
+  valorantWheelRoles: [],
+  valorantWheelExcluded: [],
 };
 
 function sanitizeGiftsMap(raw) {
@@ -224,6 +235,19 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     teleprompterOpenRouterModel: String(
       raw?.teleprompterOpenRouterModel ?? base.teleprompterOpenRouterModel ?? DEFAULT_OPENROUTER_MODEL
     ).trim().slice(0, 140) || DEFAULT_OPENROUTER_MODEL,
+    valorantWheelEnabled: raw?.valorantWheelEnabled !== undefined
+      ? Boolean(raw.valorantWheelEnabled)
+      : Boolean(base.valorantWheelEnabled),
+    valorantWheelVndPerCoin: (() => {
+      const rate = Number(raw?.valorantWheelVndPerCoin ?? base.valorantWheelVndPerCoin ?? DEFAULT_VND_PER_COIN);
+      return Number.isFinite(rate) && rate >= 1 && rate <= 100000 ? Math.round(rate) : DEFAULT_VND_PER_COIN;
+    })(),
+    valorantWheelRoles: raw?.valorantWheelRoles !== undefined
+      ? normalizeAgentRoles(raw.valorantWheelRoles)
+      : normalizeAgentRoles(base.valorantWheelRoles),
+    valorantWheelExcluded: raw?.valorantWheelExcluded !== undefined
+      ? normalizeAgentNames(raw.valorantWheelExcluded)
+      : normalizeAgentNames(base.valorantWheelExcluded),
   };
 }
 
@@ -250,6 +274,14 @@ let runtimeTtsApiKey = String(process.env.TTS_API_KEY || '').trim();
 let giftsDict = loadGiftsStore();
 let soundEffects = loadSoundEffectsStore(SFX_STORE_PATH);
 
+const wheelManager = new ValorantWheelManager({
+  enabled: activeConfig.valorantWheelEnabled,
+  vndPerCoin: activeConfig.valorantWheelVndPerCoin,
+  roles: activeConfig.valorantWheelRoles,
+  excludedAgents: activeConfig.valorantWheelExcluded,
+});
+let wheelSpinTimer = null;
+
 function getEffectiveTtsApiKey() {
   return runtimeTtsApiKey || String(process.env.TTS_API_KEY || '').trim();
 }
@@ -263,6 +295,7 @@ function toPublicConfig() {
     ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
     openrouterConfigured: Boolean(String(process.env.OPENROUTER_API_KEY || '').trim()),
     geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
+    overlayApiKeyConfigured: Boolean(String(process.env.OVERLAY_API_KEY || '').trim()),
   };
 }
 
@@ -271,7 +304,10 @@ app.set('trust proxy', true);
 
 const server = http.createServer(app);
 const io = new SocketIOServer(server, {
-  cors: { origin: false },
+  cors: {
+    origin: true,
+    methods: ['GET', 'POST'],
+  },
 });
 
 const state = {
@@ -328,6 +364,108 @@ function countOverlayClients() {
   return io.sockets.adapter.rooms.get('overlay_clients')?.size || 0;
 }
 
+function countValorantWheelClients() {
+  return io.sockets.adapter.rooms.get('valorant_wheel_clients')?.size || 0;
+}
+
+function syncWheelConfigToManager() {
+  wheelManager.setEnabled(activeConfig.valorantWheelEnabled);
+  wheelManager.updateSettings({
+    vndPerCoin: activeConfig.valorantWheelVndPerCoin,
+    roles: activeConfig.valorantWheelRoles,
+    excludedAgents: activeConfig.valorantWheelExcluded,
+  });
+}
+
+function getValorantWheelState(overrides = {}) {
+  return {
+    ...wheelManager.getState(overrides),
+    wheelClients: countValorantWheelClients(),
+    overlayKeyRequired: Boolean(String(process.env.OVERLAY_API_KEY || '').trim()),
+  };
+}
+
+function emitValorantWheelState() {
+  const snapshot = getValorantWheelState();
+  io.to('valorant_wheel_clients').emit('valorant_wheel:state', snapshot);
+  broadcastStatus();
+}
+
+function handleValorantWheelTrigger(payload = {}) {
+  const result = wheelManager.trigger(payload);
+  if (!result.ok) {
+    return result;
+  }
+
+  pushLog({
+    type: 'system',
+    label: 'VALO WHEEL',
+    user: result.job.donor,
+    text: `Đủ ${result.job.coins} xu (${result.job.giftName}) · Khóa hàng đợi ván sau: ${result.job.pickedAgent} (${result.job.pickedRole})`,
+  });
+
+  io.to('valorant_wheel_clients').emit('valorant_wheel:queued', {
+    job: result.job,
+    queue: wheelManager.queue,
+    queueLength: result.queueLength,
+  });
+  emitValorantWheelState();
+  return result;
+}
+
+function handleValorantWheelSpinNext(overrides = {}) {
+  const result = wheelManager.spinNext(overrides);
+  if (!result.ok) {
+    return result;
+  }
+
+  if (wheelSpinTimer) {
+    clearTimeout(wheelSpinTimer);
+    wheelSpinTimer = null;
+  }
+
+  const spinJob = result.job;
+  io.to('valorant_wheel_clients').emit('valorant_wheel:spin', {
+    job: spinJob,
+    queue: wheelManager.queue,
+    queueLength: result.queueLength,
+    durationMs: spinJob.spinDurationMs || WHEEL_SPIN_DURATION_MS,
+  });
+  emitValorantWheelState();
+
+  const waitMs = (Number(spinJob.spinDurationMs) || WHEEL_SPIN_DURATION_MS) + 300;
+  wheelSpinTimer = setTimeout(() => {
+    wheelSpinTimer = null;
+    const completed = wheelManager.completeSpin(spinJob.id);
+    if (!completed) return;
+
+    pushLog({
+      type: 'system',
+      label: 'VALO LOCK',
+      user: completed.donor,
+      text: `Vòng quay chốt Agent ván sau: ${completed.pickedAgent} (${completed.pickedRole})`,
+    });
+    io.to('valorant_wheel_clients').emit('valorant_wheel:result', {
+      job: completed,
+      queueLength: wheelManager.queue.length,
+    });
+    emitValorantWheelState();
+  }, waitMs);
+
+  return result;
+}
+
+function handleValorantWheelClear() {
+  if (wheelSpinTimer) {
+    clearTimeout(wheelSpinTimer);
+    wheelSpinTimer = null;
+  }
+  const cleared = wheelManager.clearQueue();
+  io.to('valorant_wheel_clients').emit('valorant_wheel:cleared', { cleared });
+  emitValorantWheelState();
+  return cleared;
+}
+
 function getSseSnapshot() {
   return {
     tiktokStatus: state.tiktokStatus,
@@ -348,6 +486,7 @@ function getSseSnapshot() {
     ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
+    valorantWheel: getValorantWheelState(),
     webhookConfigured: Boolean(String(process.env.WEBHOOK_SECRET || '').trim()),
     soundEffects: soundEffects.map(toPublicSoundEffect),
     sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
@@ -590,7 +729,7 @@ function formatVndForSpeech(amountRaw) {
   return `${Math.round(num).toLocaleString('vi-VN')} đồng`;
 }
 
-function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount }) {
+function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount, diamondCount = 0 }) {
   const viGiftName = translateGiftName(giftId, giftName);
   const countPhrase = repeatCount > 1 ? `${repeatCount} ${viGiftName}` : viGiftName;
   const spokenText = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
@@ -607,11 +746,22 @@ function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount }) {
     user: nickname,
     rawText: countPhrase,
     spokenText,
-    meta: { giftId, giftName: viGiftName, repeatCount },
+    meta: { giftId, giftName: viGiftName, repeatCount, diamondCount },
   });
+
+  const totalCoins = Math.max(0, Number(diamondCount) || 0) * Math.max(1, Number(repeatCount) || 1);
+  if (activeConfig.valorantWheelEnabled && totalCoins > 0) {
+    handleValorantWheelTrigger({
+      donor: nickname,
+      giftName: countPhrase,
+      coins: totalCoins,
+      isFinalStreak: true,
+      source: 'tiktok_gift',
+    });
+  }
 }
 
-function dispatchDonateAlert({ donor, amount, message }) {
+function dispatchDonateAlert({ donor, amount, message, coins = 0 }) {
   const cleanDonor = String(donor || 'Mạnh thường quân').trim() || 'Mạnh thường quân';
   const amountPhrase = formatVndForSpeech(amount);
   const cleanMsg = sanitizeForSpeech(message || '', 160);
@@ -632,8 +782,19 @@ function dispatchDonateAlert({ donor, amount, message }) {
     user: cleanDonor,
     rawText: cleanMsg || amountPhrase || spokenText,
     spokenText,
-    meta: { amount: Number(amount) || 0 },
+    meta: { amount: Number(amount) || 0, coins: Number(coins) || 0 },
   });
+
+  if (activeConfig.valorantWheelEnabled && ((Number(coins) || 0) > 0 || (Number(amount) || 0) > 0)) {
+    handleValorantWheelTrigger({
+      donor: cleanDonor,
+      giftName: cleanMsg ? `Donate: ${cleanMsg.slice(0, 40)}` : 'Donate',
+      coins: Number(coins) || 0,
+      amount: Number(amount) || 0,
+      isFinalStreak: true,
+      source: 'donate_webhook',
+    });
+  }
 }
 
 function isOnCooldown(map, key, ttlMs) {
@@ -965,7 +1126,7 @@ async function connectTikTok(rawUsername) {
 
   conn.on(WebcastEvent.GIFT, (data) => {
     const { userId, nickname, uniqueId } = extractTikTokUser(data);
-    const { giftId, giftName, giftType, repeatCount, repeatEnd } = extractTikTokGift(data);
+    const { giftId, giftName, giftType, repeatCount, repeatEnd, diamondCount } = extractTikTokGift(data);
     const displayUser = nickname || uniqueId;
     const comboKey = `${userId}:${giftId || giftName}`;
 
@@ -974,9 +1135,9 @@ async function connectTikTok(rawUsername) {
       if (existing) clearTimeout(existing.timer);
       const timer = setTimeout(() => {
         pendingGiftCombos.delete(comboKey);
-        dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount });
+        dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount, diamondCount });
       }, 12000);
-      pendingGiftCombos.set(comboKey, { timer, repeatCount });
+      pendingGiftCombos.set(comboKey, { timer, repeatCount, diamondCount });
       return;
     }
 
@@ -986,7 +1147,7 @@ async function connectTikTok(rawUsername) {
       pendingGiftCombos.delete(comboKey);
     }
 
-    dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount });
+    dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount, diamondCount });
   });
 
   conn.on(WebcastEvent.FOLLOW, (data) => {
@@ -1054,6 +1215,36 @@ io.on('connection', (socket) => {
     if (overlaySpeechQueue.size() > 0) {
       void processOverlayQueue();
     }
+    return;
+  }
+
+  if (role === 'valorant-wheel') {
+    const providedOverlayKey = socket.handshake.auth?.key ?? socket.handshake.query?.key ?? '';
+    if (!verifyWebhookRequest(providedOverlayKey, process.env.OVERLAY_API_KEY)) {
+      socket.data.valorantWheelAuthorized = false;
+      socket.emit('valorant_wheel:auth', {
+        authorized: false,
+        reason: 'unauthorized',
+        message: 'Truy cập bị từ chối: thiếu hoặc sai OVERLAY_API_KEY (?key=).',
+      });
+      return;
+    }
+
+    socket.data.valorantWheelAuthorized = true;
+    socket.join('valorant_wheel_clients');
+    socket.emit('valorant_wheel:auth', { authorized: true, reason: 'ok' });
+
+    const wheelOverrides = {
+      pool: socket.handshake.query?.pool,
+      roles: socket.handshake.query?.roles,
+      exclude: socket.handshake.query?.exclude,
+    };
+    socket.emit('valorant_wheel:init', getValorantWheelState(wheelOverrides));
+    broadcastStatus();
+
+    socket.on('disconnect', () => {
+      setTimeout(() => broadcastStatus(), 250);
+    });
     return;
   }
 
@@ -1227,6 +1418,17 @@ app.post('/api/sfx/upload', express.raw({ type: '*/*', limit: '11mb' }), (req, r
   }
 });
 
+app.use('/api/overlay', (req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key');
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '512kb' }));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 
@@ -1244,6 +1446,9 @@ app.get('/api/health', (_req, res) => {
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     overlayClients: countOverlayClients(),
+    valorantWheelEnabled: Boolean(activeConfig.valorantWheelEnabled),
+    valorantWheelQueueLength: wheelManager.queue.length,
+    valorantWheelClients: countValorantWheelClients(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
 });
@@ -1291,13 +1496,14 @@ app.post('/api/config', (req, res) => {
   if (typeof body.ttsApiKey === 'string' && body.ttsApiKey.trim()) {
     runtimeTtsApiKey = body.ttsApiKey.trim();
   }
+  syncWheelConfigToManager();
   scheduleLiveReminder();
   syncTeleprompterState(prevEnabled, { logChange: true });
   io.to('teleprompter_authed').emit('teleprompter:model', {
     aiModel: activeConfig.teleprompterOpenRouterModel,
     aiProvider: activeConfig.teleprompterLlmProvider,
   });
-  broadcastStatus();
+  emitValorantWheelState();
   res.json({ ok: true, config: toPublicConfig() });
 });
 
@@ -1315,6 +1521,194 @@ app.post('/api/teleprompter/toggle', (req, res) => {
     teleprompterEnabled: activeConfig.teleprompterEnabled,
     watchdog: silenceWatchdog.getSnapshot(),
     config: toPublicConfig(),
+  });
+});
+
+function verifyOverlayApiRequest(req) {
+  const provided =
+    req.get('x-api-key') ||
+    (req.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
+    req.query?.key ||
+    req.body?.key ||
+    '';
+  return verifyWebhookRequest(provided, process.env.OVERLAY_API_KEY);
+}
+
+app.get('/api/overlay/valorant-wheel/state', (req, res) => {
+  const overrides = {
+    pool: req.query?.pool,
+    roles: req.query?.roles,
+    exclude: req.query?.exclude,
+  };
+  res.json({
+    ok: true,
+    ...getValorantWheelState(overrides),
+  });
+});
+
+app.post('/api/overlay/valorant-wheel/toggle', (req, res) => {
+  if (!verifyOverlayApiRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
+    return;
+  }
+  const prevEnabled = Boolean(activeConfig.valorantWheelEnabled);
+  const nextEnabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !prevEnabled;
+  activeConfig = saveConfigStore({
+    ...activeConfig,
+    valorantWheelEnabled: nextEnabled,
+  });
+  syncWheelConfigToManager();
+  if (prevEnabled !== nextEnabled) {
+    pushLog({
+      type: 'system',
+      label: 'VALO WHEEL',
+      text: nextEnabled
+        ? 'Đã bật Vòng quay Pick Agent VALORANT (>= 50 xu).'
+        : 'Đã tắt Vòng quay Pick Agent VALORANT.',
+    });
+  }
+  emitValorantWheelState();
+  res.json({
+    ok: true,
+    enabled: activeConfig.valorantWheelEnabled,
+    queueLength: wheelManager.queue.length,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/overlay/valorant-wheel/trigger', (req, res) => {
+  if (!verifyOverlayApiRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
+    return;
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = handleValorantWheelTrigger({
+    donor: body.donor ?? body.nickname ?? body.user ?? 'Viewer',
+    giftName: body.giftName ?? body.message ?? 'Gift',
+    coins: body.coins ?? body.totalCoins ?? body.diamonds ?? 0,
+    amount: body.amount ?? body.value ?? 0,
+    amountVnd: body.amountVnd,
+    vndPerCoin: body.vndPerCoin,
+    isFinalStreak: body.isFinalStreak !== undefined ? Boolean(body.isFinalStreak) : true,
+    force: Boolean(body.force),
+    source: body.source || 'external_api',
+    pool: body.pool,
+    roles: body.roles,
+    exclude: body.exclude,
+  });
+  res.json({
+    ...result,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/overlay/valorant-wheel/spin-next', (req, res) => {
+  if (!verifyOverlayApiRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
+    return;
+  }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = handleValorantWheelSpinNext({
+    pool: body.pool,
+    roles: body.roles,
+    exclude: body.exclude,
+  });
+  res.json({
+    ...result,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/overlay/valorant-wheel/clear', (req, res) => {
+  if (!verifyOverlayApiRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
+    return;
+  }
+  const cleared = handleValorantWheelClear();
+  res.json({
+    ok: true,
+    cleared,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/setup/valorant-wheel/toggle', (req, res) => {
+  const prevEnabled = Boolean(activeConfig.valorantWheelEnabled);
+  const nextEnabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !prevEnabled;
+  activeConfig = saveConfigStore({
+    ...activeConfig,
+    valorantWheelEnabled: nextEnabled,
+  });
+  syncWheelConfigToManager();
+  if (prevEnabled !== nextEnabled) {
+    pushLog({
+      type: 'system',
+      label: 'VALO WHEEL',
+      text: nextEnabled
+        ? 'Đã bật Vòng quay Pick Agent VALORANT (>= 50 xu).'
+        : 'Đã tắt Vòng quay Pick Agent VALORANT.',
+    });
+  }
+  emitValorantWheelState();
+  res.json({
+    ok: true,
+    enabled: activeConfig.valorantWheelEnabled,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/setup/valorant-wheel/config', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  activeConfig = saveConfigStore(sanitizeConfig({
+    valorantWheelVndPerCoin: body.vndPerCoin ?? body.valorantWheelVndPerCoin,
+    valorantWheelRoles: body.roles ?? body.valorantWheelRoles,
+    valorantWheelExcluded: body.excludedAgents ?? body.valorantWheelExcluded,
+  }, activeConfig));
+  syncWheelConfigToManager();
+  emitValorantWheelState();
+  res.json({
+    ok: true,
+    state: getValorantWheelState(),
+    config: toPublicConfig(),
+  });
+});
+
+app.post('/api/setup/valorant-wheel/test', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = handleValorantWheelTrigger({
+    donor: body.donor || 'Test Viewer',
+    giftName: body.giftName || 'Test Wheel',
+    coins: body.coins !== undefined ? Number(body.coins) : 0,
+    amount: body.amount !== undefined ? Number(body.amount) : 0,
+    isFinalStreak: true,
+    force: Boolean(body.force),
+    source: 'setup_test',
+  });
+  res.json({
+    ...result,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/setup/valorant-wheel/spin-next', (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const result = handleValorantWheelSpinNext({
+    pool: body.pool,
+    roles: body.roles,
+    exclude: body.exclude,
+  });
+  res.json({
+    ...result,
+    state: getValorantWheelState(),
+  });
+});
+
+app.post('/api/setup/valorant-wheel/clear', (_req, res) => {
+  const cleared = handleValorantWheelClear();
+  res.json({
+    ok: true,
+    cleared,
+    state: getValorantWheelState(),
   });
 });
 
@@ -1366,9 +1760,10 @@ app.post('/webhook/donate', (req, res) => {
 
   const donor = req.body?.donor ?? req.body?.name ?? req.body?.user ?? 'Mạnh thường quân';
   const amount = req.body?.amount ?? req.body?.value ?? 0;
+  const coins = req.body?.coins ?? req.body?.diamonds ?? 0;
   const message = req.body?.message ?? req.body?.note ?? '';
 
-  dispatchDonateAlert({ donor, amount, message });
+  dispatchDonateAlert({ donor, amount, message, coins });
   res.json({ ok: true });
 });
 
@@ -1443,18 +1838,22 @@ app.post('/api/test', async (req, res) => {
   if (type === 'gift') {
     const giftName = String(req.body?.giftName || 'Hoa hồng').trim();
     const repeatCount = Math.max(1, Number(req.body?.repeatCount) || 3);
-    dispatchGiftAlert({ nickname: user, giftId: 'test', giftName, repeatCount });
-    res.json({ ok: true, type: 'gift', user, giftName, repeatCount });
+    const diamondCount = Math.max(0, Number(req.body?.diamondCount ?? req.body?.coins ?? 0) || 0);
+    dispatchGiftAlert({ nickname: user, giftId: 'test', giftName, repeatCount, diamondCount });
+    res.json({ ok: true, type: 'gift', user, giftName, repeatCount, diamondCount });
     return;
   }
 
   if (type === 'donate') {
+    const amount = Number(req.body?.amount) || 50000;
+    const coins = Number(req.body?.coins) || 0;
     dispatchDonateAlert({
       donor: user,
-      amount: Number(req.body?.amount) || 50000,
+      amount,
+      coins,
       message: rawInput || 'Chúc stream bắn gắt!',
     });
-    res.json({ ok: true, type: 'donate', user });
+    res.json({ ok: true, type: 'donate', user, amount, coins });
     return;
   }
 
@@ -1663,6 +2062,10 @@ app.get(['/teleprompter', '/teleprompter.html'], (_req, res) => {
 
 app.get(['/overlay', '/overlay.html'], (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'overlay.html'));
+});
+
+app.get(['/valorant-wheel', '/valorant-wheel.html'], (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'valorant-wheel.html'));
 });
 
 app.get(['/hub', '/control'], (_req, res) => {

@@ -27,6 +27,12 @@ import { synthesizeWithFallback, getTtsFallbackOrder } from './ttsRouter.js';
 import { splitContinuousByPunctuation } from './msedgeTts.js';
 import { normalizeMyInstantsUrl, detectUploadedAudioType } from './myinstants.js';
 import { verifyWebhookRequest } from './auth.js';
+import {
+  VALORANT_AGENTS,
+  ValorantWheelManager,
+  buildAgentPool,
+  convertAmountVndToCoins,
+} from './valorantWheel.js';
 
 test('Teleprompter auth enforces TELEPROMPTER_KEY, gating prevents token burn when OFF, and overlay filters < 2 chars', () => {
   assert.equal(verifyTeleprompterKey('secret123', '').authorized, false);
@@ -243,7 +249,12 @@ test('TikTok payload extractors support v2 protobuf and v1 legacy shapes', () =>
     giftType: 1,
     repeatCount: 3,
     repeatEnd: true,
+    diamondCount: 0,
   });
+  assert.equal(
+    extractTikTokGift({ giftId: '7001', gift: { name: 'Galaxy', type: 0, diamondCount: 1000 } }).diamondCount,
+    1000
+  );
   assert.equal(extractViewerCount({ total: 142 }), 142);
 });
 
@@ -286,5 +297,76 @@ test('Đọc Live Vietnamese text filter, continuous punctuation chunking, and T
   assert.equal(verifyWebhookRequest('', ''), true);
   assert.equal(verifyWebhookRequest('wrong', 'topsecret'), false);
   assert.equal(verifyWebhookRequest('topsecret', 'topsecret'), true);
+});
+
+test('ValorantWheelManager enforces >= 50 coins, streak finality, VND conversion, filters, and next-match queue spin lifecycle', () => {
+  assert.equal(VALORANT_AGENTS.length, 30);
+  for (const agent of ['Waylay', 'Hush', 'Tejo', 'Miks', 'Veto']) {
+    assert.ok(VALORANT_AGENTS.includes(agent), `Missing 2026 agent: ${agent}`);
+  }
+
+  assert.equal(convertAmountVndToCoins(17500, 350), 50);
+  assert.equal(convertAmountVndToCoins(17000, 350), 48);
+
+  const duelistOnly = buildAgentPool({ roles: ['Duelist'], excludedAgents: ['Jett', 'Reyna'] }).map((a) => a.name);
+  assert.ok(!duelistOnly.includes('Jett'));
+  assert.ok(!duelistOnly.includes('Reyna'));
+  assert.ok(duelistOnly.includes('Waylay'));
+  assert.ok(!duelistOnly.includes('Sage'));
+
+  let tick = 5000;
+  const wheel = new ValorantWheelManager({
+    enabled: false,
+    vndPerCoin: 350,
+    rngFn: () => 0.2,
+    nowFn: () => (tick += 100),
+  });
+
+  // Disabled rejects normal trigger
+  assert.deepEqual(wheel.trigger({ donor: 'An', coins: 100 }), { ok: false, reason: 'feature_disabled' });
+
+  wheel.setEnabled(true);
+  // Mid-streak rejected
+  assert.deepEqual(wheel.trigger({ donor: 'An', coins: 100, isFinalStreak: false }), {
+    ok: false,
+    reason: 'streak_in_progress',
+  });
+  // Below 50 coins rejected
+  const low = wheel.trigger({ donor: 'An', coins: 49, isFinalStreak: true });
+  assert.equal(low.ok, false);
+  assert.equal(low.reason, 'below_50_coins');
+
+  // 50 coins queued
+  const queued = wheel.trigger({ donor: 'Minh', giftName: 'Galaxy', coins: 50, isFinalStreak: true });
+  assert.equal(queued.ok, true);
+  assert.ok(queued.job);
+  assert.equal(queued.job.status, 'queued_next_match');
+  assert.equal(wheel.queue.length, 1);
+
+  // VND donate >= 17500 -> >= 50 coins queued
+  const donateQueued = wheel.trigger({ donor: 'Lan', amount: 20000, isFinalStreak: true });
+  assert.equal(donateQueued.ok, true);
+  assert.ok(donateQueued.job);
+  assert.ok(donateQueued.job.coins >= 50);
+  assert.equal(wheel.queue.length, 2);
+
+  // Spin next -> cannot double spin while spinning -> completeSpin locks result
+  const spin1 = wheel.spinNext();
+  assert.equal(spin1.ok, true);
+  assert.ok(spin1.job);
+  assert.equal(spin1.job.status, 'spinning');
+  assert.equal(wheel.queue.length, 1);
+
+  const busy = wheel.spinNext();
+  assert.equal(busy.ok, false);
+  assert.equal(busy.reason, 'spin_in_progress');
+
+  const done1 = wheel.completeSpin(spin1.job.id);
+  assert.ok(done1);
+  assert.equal(done1.status, 'completed');
+  assert.equal(wheel.lastResult?.id, spin1.job.id);
+
+  assert.equal(wheel.clearQueue(), 1);
+  assert.equal(wheel.queue.length, 0);
 });
 

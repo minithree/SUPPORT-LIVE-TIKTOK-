@@ -553,6 +553,7 @@
         <a href="#live-feed">Nhật ký</a>
         <a href="/teleprompter.html">Teleprompter</a>
         <a href="/overlay.html">Overlay OBS</a>
+        <a href="/valorant-wheel.html">Wheel OBS</a>
       </nav>
       <div>
         <a href="/" class="btn btn-primary">Mở Link Đọc (/)</a>
@@ -922,6 +923,71 @@
 
       <!-- Right Monitor & Gift Dictionary -->
       <div class="col-stack">
+        <section id="valorant-wheel" class="panel" aria-labelledby="wheel-heading">
+          <div class="panel-header">
+            <div>
+              <h2 id="wheel-heading" class="panel-title">Vòng quay Agent VALORANT (≥ 50 xu)</h2>
+              <span id="wheel-status-summary" class="panel-meta tabular">TẮT · 0 ván sau · 0 OBS</span>
+            </div>
+            <button id="btn-wheel-spin-next" type="button" class="btn btn-sm btn-primary">Quay ván sau</button>
+          </div>
+
+          <div class="toggle-list" style="margin-bottom: 14px;">
+            <div class="toggle-item">
+              <div class="toggle-label-wrap">
+                <span class="toggle-title">Bật Vòng quay Pick Agent VALORANT</span>
+                <span class="toggle-desc">Chỉ nhận quà tặng / donate ≥ 50 xu và xếp vào hàng đợi ván sau</span>
+              </div>
+              <label class="switch" aria-label="Bật Vòng quay Pick Agent VALORANT">
+                <input id="toggle-valorant-wheel" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-wheel-vnd-per-coin">Quy đổi VND / 1 xu (cho Webhook Donate)</label>
+              <input id="input-wheel-vnd-per-coin" type="number" class="input mono" min="1" max="100000" value="350" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-wheel-excluded">Loại trừ Agent (cách nhau dấu phẩy)</label>
+              <input id="input-wheel-excluded" type="text" class="input" placeholder="vd: Deadlock, Harbor" />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label" style="font-size: 0.82rem; font-weight: 500; color: var(--text-secondary);">Giới hạn Role (để trống tất cả = quay đủ 30 Agent 2026)</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; padding: 8px 12px; border: 1px solid var(--border-hairline); border-radius: var(--radius-md); background-color: var(--bg-input);">
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;"><input type="checkbox" class="wheel-role-check" value="Duelist" /> Duelist</label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;"><input type="checkbox" class="wheel-role-check" value="Initiator" /> Initiator</label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;"><input type="checkbox" class="wheel-role-check" value="Controller" /> Controller</label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer;"><input type="checkbox" class="wheel-role-check" value="Sentinel" /> Sentinel</label>
+            </div>
+          </div>
+
+          <div class="sim-grid" style="margin-top: 0; margin-bottom: 12px;">
+            <button id="btn-save-wheel-config" type="button" class="btn btn-sm btn-sky">Lưu bộ lọc Wheel</button>
+            <button id="btn-wheel-clear" type="button" class="btn btn-sm btn-danger">Xóa hàng đợi Wheel</button>
+            <button id="btn-wheel-test-49" type="button" class="btn btn-sm">Test 49 xu</button>
+            <button id="btn-wheel-test-50" type="button" class="btn btn-sm">Test 50 xu</button>
+          </div>
+
+          <div id="wheel-queue-list" class="storage-box" style="margin-bottom: 12px;" aria-live="polite">
+            <div class="storage-meta">Chưa có lượt quay nào trong hàng đợi ván sau.</div>
+          </div>
+
+          <div class="field-group" style="margin-bottom: 0;">
+            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL (thêm ?key= nếu đặt OVERLAY_API_KEY)</label>
+            <div class="input-row">
+              <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS Vòng quay VALORANT" />
+              <button id="btn-copy-wheel-url" type="button" class="btn btn-sm btn-sky">Sao chép URL</button>
+            </div>
+          </div>
+
+          <div id="wheel-feedback" class="notice hidden" role="status"></div>
+        </section>
+
         <section id="live-feed" class="panel" aria-labelledby="feed-heading">
           <div class="panel-header">
             <h2 id="feed-heading" class="panel-title">Hàng đợi & Nhật ký realtime</h2>
@@ -1107,6 +1173,19 @@
         inputWebhookUrl: document.getElementById('input-webhook-url'),
         btnCopyWebhook: document.getElementById('btn-copy-webhook'),
         webhookCurlExample: document.getElementById('webhook-curl-example'),
+        wheelStatusSummary: document.getElementById('wheel-status-summary'),
+        toggleValorantWheel: document.getElementById('toggle-valorant-wheel'),
+        inputWheelVndPerCoin: document.getElementById('input-wheel-vnd-per-coin'),
+        inputWheelExcluded: document.getElementById('input-wheel-excluded'),
+        btnSaveWheelConfig: document.getElementById('btn-save-wheel-config'),
+        btnWheelSpinNext: document.getElementById('btn-wheel-spin-next'),
+        btnWheelClear: document.getElementById('btn-wheel-clear'),
+        btnWheelTest49: document.getElementById('btn-wheel-test-49'),
+        btnWheelTest50: document.getElementById('btn-wheel-test-50'),
+        wheelQueueList: document.getElementById('wheel-queue-list'),
+        inputWheelObsUrl: document.getElementById('input-wheel-obs-url'),
+        btnCopyWheelUrl: document.getElementById('btn-copy-wheel-url'),
+        wheelFeedback: document.getElementById('wheel-feedback'),
       };
 
       function showNotice(box, message, variant) {
@@ -1680,8 +1759,86 @@
           if (sfxRes.storage) {
             renderStorageInfo(sfxRes.storage);
           }
+          if (cfg) {
+            if (el.toggleValorantWheel) el.toggleValorantWheel.checked = Boolean(cfg.valorantWheelEnabled);
+            if (el.inputWheelVndPerCoin) el.inputWheelVndPerCoin.value = String(cfg.valorantWheelVndPerCoin || 350);
+            if (el.inputWheelExcluded) {
+              el.inputWheelExcluded.value = Array.isArray(cfg.valorantWheelExcluded) ? cfg.valorantWheelExcluded.join(', ') : '';
+            }
+            const activeRoles = Array.isArray(cfg.valorantWheelRoles) ? cfg.valorantWheelRoles : [];
+            for (const cb of document.querySelectorAll('.wheel-role-check')) {
+              cb.checked = activeRoles.includes(cb.value);
+            }
+          }
         } catch (err) {
           showNotice(el.configFeedback, err.message, 'err');
+        }
+      }
+
+      function renderValorantWheelState(wheel) {
+        if (!wheel) return;
+        const qLen = Number(wheel.queueLength || 0);
+        const clients = Number(wheel.wheelClients || 0);
+        if (el.toggleValorantWheel && typeof wheel.enabled === 'boolean') {
+          el.toggleValorantWheel.checked = wheel.enabled;
+        }
+        if (el.wheelStatusSummary) {
+          el.wheelStatusSummary.textContent =
+            (wheel.enabled ? 'BẬT' : 'TẮT') +
+            ' · ' + qLen + ' ván sau' +
+            ' · ' + clients + ' OBS';
+          el.wheelStatusSummary.className = 'panel-meta tabular ' + (wheel.enabled ? 'status-ok' : 'status-muted');
+        }
+        if (el.btnWheelSpinNext) {
+          el.btnWheelSpinNext.disabled = Boolean(wheel.currentSpin) || qLen === 0;
+        }
+        if (el.wheelQueueList) {
+          el.wheelQueueList.innerHTML = '';
+          if (wheel.currentSpin) {
+            const spinningRow = document.createElement('div');
+            spinningRow.className = 'storage-top';
+            spinningRow.innerHTML =
+              '<span>Đang quay trên OBS: <strong></strong></span><span class="mono status-warn"></span>';
+            spinningRow.querySelector('strong').textContent =
+              wheel.currentSpin.donor + ' (' + wheel.currentSpin.coins + ' xu)';
+            spinningRow.querySelectorAll('span')[1].textContent = 'ĐANG QUAY';
+            el.wheelQueueList.appendChild(spinningRow);
+          }
+          if (wheel.lastResult && !wheel.currentSpin) {
+            const resRow = document.createElement('div');
+            resRow.className = 'storage-top';
+            const left = document.createElement('span');
+            left.textContent = 'Ván gần nhất đã chốt: ';
+            const strong = document.createElement('strong');
+            strong.textContent = wheel.lastResult.pickedAgent + ' (' + wheel.lastResult.pickedRole + ')';
+            left.appendChild(strong);
+            const right = document.createElement('span');
+            right.className = 'mono status-ok';
+            right.textContent = wheel.lastResult.donor + ' · ' + wheel.lastResult.coins + ' xu';
+            resRow.appendChild(left);
+            resRow.appendChild(right);
+            el.wheelQueueList.appendChild(resRow);
+          }
+          const queue = Array.isArray(wheel.queue) ? wheel.queue : [];
+          if (queue.length === 0 && !wheel.currentSpin) {
+            const empty = document.createElement('div');
+            empty.className = 'storage-meta';
+            empty.textContent = 'Chưa có lượt quay nào trong hàng đợi ván sau.';
+            el.wheelQueueList.appendChild(empty);
+          } else {
+            queue.forEach((job, idx) => {
+              const row = document.createElement('div');
+              row.className = 'storage-top';
+              const left = document.createElement('span');
+              left.textContent = '#' + (idx + 1) + ' ' + job.donor + ' · ' + job.giftName;
+              const right = document.createElement('span');
+              right.className = 'mono';
+              right.textContent = job.coins + ' xu · Chờ quay (' + job.pickedAgent + ')';
+              row.appendChild(left);
+              row.appendChild(right);
+              el.wheelQueueList.appendChild(row);
+            });
+          }
         }
       }
 
@@ -1692,6 +1849,9 @@
           'curl -X POST "' + webhookUrl + '" \\\n' +
           '  -H "Content-Type: application/json" \\\n' +
           '  -d \'{"donor":"Hoàng Nam","amount":50000,"message":"Chúc live đông khách!"}\'';
+        if (el.inputWheelObsUrl) {
+          el.inputWheelObsUrl.value = window.location.origin + '/valorant-wheel?key=YOUR_KEY';
+        }
       }
 
       function connectSse() {
@@ -1722,6 +1882,9 @@
             setupState.logs = data.logs;
             renderLogs();
           }
+          if (data.valorantWheel) {
+            renderValorantWheelState(data.valorantWheel);
+          }
           renderSummary();
         });
 
@@ -1737,6 +1900,9 @@
           }
           if (snap.sfxStorage) {
             renderStorageInfo(snap.sfxStorage);
+          }
+          if (snap.valorantWheel) {
+            renderValorantWheelState(snap.valorantWheel);
           }
           renderSummary();
         });
@@ -2148,6 +2314,140 @@
       el.rangeMaxComment.addEventListener('input', () => {
         el.maxCommentValue.textContent = el.rangeMaxComment.value + ' ký tự';
       });
+
+      if (el.toggleValorantWheel) {
+        el.toggleValorantWheel.addEventListener('change', async () => {
+          const desired = el.toggleValorantWheel.checked;
+          hideNotice(el.wheelFeedback);
+          try {
+            const res = await apiFetch('/api/setup/valorant-wheel/toggle', {
+              method: 'POST',
+              body: JSON.stringify({ enabled: desired }),
+            });
+            if (res.state) renderValorantWheelState(res.state);
+            showNotice(
+              el.wheelFeedback,
+              res.enabled
+                ? 'Đã bật Vòng quay Pick Agent VALORANT (tự kích hoạt từ 50 xu).'
+                : 'Đã tắt Vòng quay Pick Agent VALORANT.',
+              res.enabled ? 'ok' : 'info'
+            );
+          } catch (err) {
+            el.toggleValorantWheel.checked = !desired;
+            showNotice(el.wheelFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.btnSaveWheelConfig) {
+        el.btnSaveWheelConfig.addEventListener('click', async () => {
+          hideNotice(el.wheelFeedback);
+          const roles = Array.from(document.querySelectorAll('.wheel-role-check:checked')).map((cb) => cb.value);
+          const vndPerCoin = Number(el.inputWheelVndPerCoin?.value || 350) || 350;
+          const excludedAgents = String(el.inputWheelExcluded?.value || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          try {
+            const res = await apiFetch('/api/setup/valorant-wheel/config', {
+              method: 'POST',
+              body: JSON.stringify({ vndPerCoin, roles, excludedAgents }),
+            });
+            if (res.state) renderValorantWheelState(res.state);
+            showNotice(
+              el.wheelFeedback,
+              'Đã lưu bộ lọc Wheel (' + (res.state?.activePool?.length || 30) + ' Agent hợp lệ).',
+              'ok'
+            );
+          } catch (err) {
+            showNotice(el.wheelFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      async function runWheelTestCoins(coins) {
+        hideNotice(el.wheelFeedback);
+        try {
+          const res = await apiFetch('/api/setup/valorant-wheel/test', {
+            method: 'POST',
+            body: JSON.stringify({
+              donor: 'Test ' + coins + 'xu',
+              giftName: 'Test ' + coins + ' xu',
+              coins,
+            }),
+          });
+          if (res.state) renderValorantWheelState(res.state);
+          if (res.ok) {
+            showNotice(
+              el.wheelFeedback,
+              'Đủ ' + coins + ' xu: đã khóa 1 lượt quay ván sau (' + res.job.pickedAgent + ').',
+              'ok'
+            );
+          } else if (res.reason === 'feature_disabled') {
+            showNotice(el.wheelFeedback, 'Vòng quay đang TẮT — hãy bật switch trước khi test.', 'err');
+          } else if (res.reason === 'below_50_coins') {
+            showNotice(
+              el.wheelFeedback,
+              'Không kích hoạt: mới ' + res.totalCoins + ' xu (chưa đạt mốc tối thiểu 50 xu).',
+              'info'
+            );
+          } else {
+            showNotice(el.wheelFeedback, 'Không thể kích hoạt: ' + (res.reason || 'lỗi'), 'err');
+          }
+        } catch (err) {
+          showNotice(el.wheelFeedback, err.message, 'err');
+        }
+      }
+
+      if (el.btnWheelTest49) el.btnWheelTest49.addEventListener('click', () => runWheelTestCoins(49));
+      if (el.btnWheelTest50) el.btnWheelTest50.addEventListener('click', () => runWheelTestCoins(50));
+
+      if (el.btnWheelSpinNext) {
+        el.btnWheelSpinNext.addEventListener('click', async () => {
+          hideNotice(el.wheelFeedback);
+          try {
+            const res = await apiFetch('/api/setup/valorant-wheel/spin-next', {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            if (res.state) renderValorantWheelState(res.state);
+            if (res.ok) {
+              showNotice(
+                el.wheelFeedback,
+                'Đang quay cho ' + res.job.donor + ' · Đích: ' + res.job.pickedAgent + '.',
+                'ok'
+              );
+            } else {
+              showNotice(el.wheelFeedback, 'Chưa thể quay: ' + (res.reason || 'hàng đợi trống'), 'info');
+            }
+          } catch (err) {
+            showNotice(el.wheelFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.btnWheelClear) {
+        el.btnWheelClear.addEventListener('click', async () => {
+          hideNotice(el.wheelFeedback);
+          try {
+            const res = await apiFetch('/api/setup/valorant-wheel/clear', { method: 'POST' });
+            if (res.state) renderValorantWheelState(res.state);
+            showNotice(el.wheelFeedback, 'Đã xóa ' + (res.cleared || 0) + ' lượt trong hàng đợi Wheel.', 'info');
+          } catch (err) {
+            showNotice(el.wheelFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.btnCopyWheelUrl) {
+        el.btnCopyWheelUrl.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(el.inputWheelObsUrl.value);
+            el.btnCopyWheelUrl.textContent = 'Đã sao chép';
+            setTimeout(() => { el.btnCopyWheelUrl.textContent = 'Sao chép URL'; }, 1800);
+          } catch {}
+        });
+      }
 
       initWebhookGuide();
       void loadInitialConfigAndGifts();
