@@ -17,11 +17,16 @@ import {
 import { PrioritySpeechQueue, sanitizeForSpeech } from './priorityQueue.js';
 import { splitGoogleTtsChunks, synthesizeGoogleTts } from './googleTts.js';
 import {
+  extractRoomUsers,
   extractTikTokComment,
   extractTikTokGift,
   extractTikTokUser,
   extractViewerCount,
 } from './tiktokPayload.js';
+import {
+  MemberStayTracker,
+  normalizeMemberMinStaySec,
+} from './memberGreeter.js';
 import { filterChatText, DEFAULT_BANNED_WORDS } from './textFilter.js';
 import { synthesizeWithFallback, getTtsFallbackOrder } from './ttsRouter.js';
 import { splitContinuousByPunctuation } from './msedgeTts.js';
@@ -368,5 +373,92 @@ test('ValorantWheelManager enforces >= 50 coins, streak finality, VND conversion
 
   assert.equal(wheel.clearQueue(), 1);
   assert.equal(wheel.queue.length, 0);
+});
+
+test('MemberStayTracker only greets viewers who stay past 10s, suppresses chat/gift/follow doubles, and caps viral spikes', () => {
+  assert.equal(normalizeMemberMinStaySec('abc'), 10);
+  assert.equal(normalizeMemberMinStaySec(1), 5);
+  assert.equal(normalizeMemberMinStaySec(999), 120);
+  assert.equal(normalizeMemberMinStaySec(15.4), 15);
+
+  const tracker = new MemberStayTracker({
+    minStayMs: 10000,
+    cooldownMs: 60000,
+    ttlMs: 30000,
+    batchMinIntervalMs: 10000,
+    maxPending: 10,
+    maxReady: 10,
+    maxPerBatch: 5,
+  });
+
+  // Join alone must never greet immediately
+  assert.equal(tracker.recordJoin({ key: 'u1', name: 'An', now: 1000 }).tracked, true);
+  assert.deepEqual(tracker.flushReady({ now: 12000 }), []);
+
+  // Duplicate join preserves original joinedAt timestamp
+  assert.equal(tracker.recordJoin({ key: 'u1', name: 'An Updated', now: 5000 }).duplicate, true);
+
+  // Early presence signal at 3s (< 10s) must NOT confirm
+  const early = tracker.recordPresence({ key: 'u1', name: 'An Updated', now: 4000 });
+  assert.equal(early.confirmed, false);
+  assert.equal(early.reason, 'too_soon');
+
+  // Presence at >= 10s since original join (1000ms) confirms viewer
+  const confirmed = tracker.recordPresence({ key: 'u1', name: 'An Updated', now: 11000 });
+  assert.equal(confirmed.confirmed, true);
+  assert.equal(confirmed.name, 'An Updated');
+
+  // Cooldown prevents re-tracking right after confirmation
+  assert.equal(tracker.recordJoin({ key: 'u1', name: 'An Updated', now: 12000 }).reason, 'cooldown');
+
+  // Viewer who chats/gifts/follows is suppressed so we don't double-greet
+  tracker.recordJoin({ key: 'u2', name: 'Bình', now: 2000 });
+  const suppressed = tracker.recordPresence({ key: 'u2', name: 'Bình', suppressGreeting: true, now: 15000 });
+  assert.equal(suppressed.confirmed, false);
+  assert.equal(suppressed.reason, 'suppressed');
+  assert.equal(tracker.getStats().suppressedCount, 1);
+
+  // First flush releases An Updated; second flush within 10s is rate-limited
+  assert.deepEqual(tracker.flushReady({ now: 12000 }), ['An Updated']);
+
+  // Confirm 6 more viewers to verify maxPerBatch = 5 and batchMinIntervalMs = 10s
+  for (let i = 1; i <= 6; i += 1) {
+    tracker.recordJoin({ key: `b${i}`, name: `Viewer ${i}`, now: 1000 });
+    tracker.recordPresence({ key: `b${i}`, name: `Viewer ${i}`, now: 12000 });
+  }
+  assert.deepEqual(tracker.flushReady({ now: 15000 }), []);
+  assert.equal(tracker.flushReady({ now: 22000 }).length, 5);
+  assert.equal(tracker.flushReady({ now: 32000 }).length, 1);
+
+  // Drive-by viewers expire after TTL without being greeted
+  tracker.recordJoin({ key: 'ghost', name: 'Ghost', now: 40000 });
+  assert.equal(tracker.pruneExpired({ now: 71000 }), 1);
+  assert.ok(tracker.getStats().skippedCount >= 1);
+
+  // Viral spike cap evicts oldest unconfirmed entries
+  for (let i = 1; i <= 15; i += 1) {
+    tracker.recordJoin({ key: `spike${i}`, name: `Spike ${i}`, now: 80000 + i });
+  }
+  assert.equal(tracker.getStats().pendingCount, 10);
+  assert.equal(tracker.getStats().evictedCount, 5);
+});
+
+test('extractRoomUsers supports v2 and v3 protobuf shapes and deduplicates users', () => {
+  const users = extractRoomUsers({
+    ranksList: [
+      { user: { id: '1', displayId: 'minh_fps', nickname: 'Minh' } },
+      { user: { id: '1', displayId: 'minh_fps', nickname: 'Minh Dup' } },
+    ],
+    ranks: [{ user: { userId: '2', uniqueId: 'lan_gg', nickname: 'Lan' } }],
+    seatsList: [{ user: { id: '3', uniqueId: 'huy_val', nickname: 'Huy' } }],
+    seats: [{ user: { id: '2', uniqueId: 'lan_gg', nickname: 'Lan' } }],
+  });
+  assert.deepEqual(
+    users.map((u) => u.userId),
+    ['1', '2', '3']
+  );
+  assert.equal(users[0].nickname, 'Minh');
+  assert.equal(users[1].uniqueId, 'lan_gg');
+  assert.equal(users[2].nickname, 'Huy');
 });
 

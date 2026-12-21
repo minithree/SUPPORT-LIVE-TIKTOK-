@@ -16,6 +16,7 @@
   "ttsSpeed": 1,
   "maxCommentLength": 240,
   "readUsername": true,
+  "memberMinStaySec": 10,
   "liveReminderIntervalMin": 10,
   "liveReminderText": "Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!",
   "bannedWords": [

@@ -92,10 +92,6 @@
       border-color: var(--border-locked);
     }
 
-    .widget.is-auth-locked {
-      border-color: rgba(248, 113, 113, 0.65);
-    }
-
     .hud-header {
       display: flex;
       align-items: center;
@@ -296,10 +292,6 @@
         </div>
       </header>
 
-      <div id="auth-lock-box" class="auth-box hidden">
-        Truy cập Overlay bị khóa: hãy thêm <span class="mono">?key=...</span> khớp <span class="mono">OVERLAY_API_KEY</span> trên Railway.
-      </div>
-
       <div id="idle-hint" class="idle-hint">
         Tặng quà hoặc donate từ 50 xu trở lên để quay Pick Agent cho ván sau.
       </div>
@@ -363,7 +355,6 @@
       ];
 
       const params = new URLSearchParams(window.location.search);
-      const overlayKey = params.get('key') || '';
       const poolQuery = params.get('pool') || '';
       const rolesQuery = params.get('roles') || '';
       const excludeQuery = params.get('exclude') || '';
@@ -376,7 +367,6 @@
       const statusTag = document.getElementById('wheel-status-tag');
       const thresholdText = document.getElementById('wheel-threshold-text');
       const queueCountEl = document.getElementById('wheel-queue-count');
-      const authLockBox = document.getElementById('auth-lock-box');
       const idleHint = document.getElementById('idle-hint');
       const queueBanner = document.getElementById('queue-banner');
       const queueBannerDetail = document.getElementById('queue-banner-detail');
@@ -393,7 +383,6 @@
       else if (posQuery === 'center') stage.classList.add('pos-center');
 
       const appState = {
-        authorized: true,
         enabled: false,
         minCoins: 50,
         queue: [],
@@ -553,19 +542,6 @@
       }
 
       function renderOverlay() {
-        if (!appState.authorized) {
-          document.body.setAttribute('data-wheel-state', 'locked');
-          widget.className = 'widget is-auth-locked';
-          widget.classList.remove('hidden');
-          authLockBox.classList.remove('hidden');
-          idleHint.classList.add('hidden');
-          queueBanner.classList.add('hidden');
-          wheelWrap.classList.add('hidden');
-          resultCard.classList.add('hidden');
-          return;
-        }
-
-        authLockBox.classList.add('hidden');
         statusTag.textContent = appState.enabled ? 'BẬT' : 'TẮT';
         statusTag.className = 'status-tag ' + (appState.enabled ? 'is-on' : 'is-off');
         thresholdText.textContent = `≥ ${appState.minCoins || 50} XU`;
@@ -582,7 +558,7 @@
           widget.classList.remove('hidden');
         }
 
-        widget.classList.remove('is-queued', 'is-spinning', 'is-result', 'is-auth-locked');
+        widget.classList.remove('is-queued', 'is-spinning', 'is-result');
 
         if (isSpinning) {
           document.body.setAttribute('data-wheel-state', 'spinning');
@@ -655,7 +631,7 @@
       }
 
       async function pollHttpStateFallback() {
-        if (!appState.authorized || appState.socketConnected) return;
+        if (appState.socketConnected) return;
         try {
           const qs = new URLSearchParams();
           if (poolQuery) qs.set('pool', poolQuery);
@@ -677,11 +653,9 @@
       const socket = window.io({
         auth: {
           role: 'valorant-wheel',
-          key: overlayKey,
         },
         query: {
           role: 'valorant-wheel',
-          key: overlayKey,
           pool: poolQuery,
           roles: rolesQuery,
           exclude: excludeQuery,
@@ -698,43 +672,32 @@
         appState.socketConnected = false;
       });
 
-      socket.on('valorant_wheel:auth', (data) => {
-        appState.authorized = Boolean(data?.authorized);
-        renderOverlay();
-      });
-
       socket.on('valorant_wheel:init', (data) => {
-        appState.authorized = true;
         applyStateSnapshot(data);
       });
 
       socket.on('valorant_wheel:state', (data) => {
-        if (!appState.authorized) return;
         applyStateSnapshot(data);
       });
 
       socket.on('valorant_wheel:queued', (data) => {
-        if (!appState.authorized) return;
         if (Array.isArray(data?.queue)) appState.queue = data.queue;
         renderOverlay();
       });
 
       socket.on('valorant_wheel:spin', (data) => {
-        if (!appState.authorized) return;
         if (Array.isArray(data?.queue)) appState.queue = data.queue;
         if (data?.job) appState.currentSpin = data.job;
         renderOverlay();
       });
 
       socket.on('valorant_wheel:result', (data) => {
-        if (!appState.authorized) return;
         if (data?.job) appState.lastResult = data.job;
         appState.currentSpin = null;
         renderOverlay();
       });
 
       socket.on('valorant_wheel:cleared', () => {
-        if (!appState.authorized) return;
         appState.queue = [];
         appState.currentSpin = null;
         appState.activeSpinId = null;

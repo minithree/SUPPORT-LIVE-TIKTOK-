@@ -699,7 +699,7 @@
             <div class="toggle-item">
               <div class="toggle-label-wrap">
                 <span class="toggle-title">1. Chào người mới vào phòng</span>
-                <span class="toggle-desc">Gom nhóm 3 giây tối đa 5 tên · Cooldown 10 phút</span>
+                <span id="member-greeting-desc" class="toggle-desc">Chỉ chào khi ở lại &gt; 10s (tim / share / danh sách xem) · Chặn khách vãng lai khi lên xu hướng</span>
               </div>
               <label class="switch" aria-label="Bật chào người mới">
                 <input id="toggle-member" type="checkbox" checked />
@@ -843,13 +843,17 @@
 
           <div class="two-col">
             <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-member-min-stay">Ở lại tối thiểu mới chào (giây)</label>
+              <input id="input-member-min-stay" class="input mono" type="number" min="5" max="120" step="1" value="10" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
               <label class="field-label" for="input-reminder-interval">Chu kỳ nhắc live (phút)</label>
               <input id="input-reminder-interval" class="input" type="number" min="5" max="120" step="5" value="10" />
             </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-reminder-text">Nội dung nhắc live</label>
-              <input id="input-reminder-text" class="input" type="text" value="Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!" />
-            </div>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="input-reminder-text">Nội dung nhắc live</label>
+            <input id="input-reminder-text" class="input" type="text" value="Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!" />
           </div>
 
           <div class="two-col">
@@ -978,7 +982,7 @@
           </div>
 
           <div class="field-group" style="margin-bottom: 0;">
-            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL (thêm ?key= nếu đặt OVERLAY_API_KEY)</label>
+            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL</label>
             <div class="input-row">
               <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS Vòng quay VALORANT" />
               <button id="btn-copy-wheel-url" type="button" class="btn btn-sm btn-sky">Sao chép URL</button>
@@ -1138,6 +1142,8 @@
         toggleDonate: document.getElementById('toggle-donate'),
         toggleLiveReminder: document.getElementById('toggle-live-reminder'),
         toggleTeleprompterEnabled: document.getElementById('toggle-teleprompter-enabled'),
+        inputMemberMinStay: document.getElementById('input-member-min-stay'),
+        memberGreetingDesc: document.getElementById('member-greeting-desc'),
         inputReminderInterval: document.getElementById('input-reminder-interval'),
         inputReminderText: document.getElementById('input-reminder-text'),
         selectTextReadSpeaker: document.getElementById('select-textread-speaker'),
@@ -1712,6 +1718,13 @@
             if (el.toggleTeleprompterEnabled) {
               el.toggleTeleprompterEnabled.checked = Boolean(cfg.teleprompterEnabled);
             }
+            if (el.inputMemberMinStay) {
+              el.inputMemberMinStay.value = String(cfg.memberMinStaySec || 10);
+            }
+            if (el.memberGreetingDesc) {
+              el.memberGreetingDesc.textContent =
+                'Chỉ chào khi ở lại > ' + (cfg.memberMinStaySec || 10) + 's (tim / share / danh sách xem) · Chặn khách vãng lai khi lên xu hướng';
+            }
             el.inputReminderInterval.value = String(cfg.liveReminderIntervalMin || 10);
             el.inputReminderText.value = cfg.liveReminderText || 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!';
             el.selectFilterMode.value = cfg.chatFilterMode === 'mask' ? 'mask' : 'skip';
@@ -1850,7 +1863,7 @@
           '  -H "Content-Type: application/json" \\\n' +
           '  -d \'{"donor":"Hoàng Nam","amount":50000,"message":"Chúc live đông khách!"}\'';
         if (el.inputWheelObsUrl) {
-          el.inputWheelObsUrl.value = window.location.origin + '/valorant-wheel?key=YOUR_KEY';
+          el.inputWheelObsUrl.value = window.location.origin + '/valorant-wheel';
         }
       }
 
@@ -1980,6 +1993,7 @@
             ttsVoice: el.inputTtsVoice.value.trim(),
             ttsSpeed: Number(el.rangeTtsSpeed.value),
             maxCommentLength: Number(el.rangeMaxComment.value),
+            memberMinStaySec: Number(el.inputMemberMinStay?.value) || 10,
             liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
             liveReminderText: el.inputReminderText.value.trim(),
             readUsername: el.selectReadUsername.value === 'true',
@@ -1990,10 +2004,18 @@
               : 'deepseek/deepseek-v4.1-flash-1214',
             bannedWords,
           };
-          await apiFetch('/api/config', {
+          const saved = await apiFetch('/api/config', {
             method: 'POST',
             body: JSON.stringify(payload),
           });
+          const savedStaySec = saved?.config?.memberMinStaySec || payload.memberMinStaySec || 10;
+          if (el.inputMemberMinStay) {
+            el.inputMemberMinStay.value = String(savedStaySec);
+          }
+          if (el.memberGreetingDesc) {
+            el.memberGreetingDesc.textContent =
+              'Chỉ chào khi ở lại > ' + savedStaySec + 's (tim / share / danh sách xem) · Chặn khách vãng lai khi lên xu hướng';
+          }
           showNotice(el.configFeedback, 'Đã lưu cấu hình thành công.', 'ok');
         } catch (err) {
           showNotice(el.configFeedback, err.message, 'err');

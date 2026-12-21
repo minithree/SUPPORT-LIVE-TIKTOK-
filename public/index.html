@@ -223,7 +223,7 @@
       </div>
       <div>
         <div class="status-line">4. Vòng quay Pick Agent VALORANT (≥ 50 xu):</div>
-        <div id="url-wheel" class="url-box mono">/valorant-wheel?key=YOUR_KEY</div>
+        <div id="url-wheel" class="url-box mono">/valorant-wheel</div>
       </div>
       <div class="field-row">
         <a href="/" class="btn btn-primary">Mở Link Đọc</a>
@@ -240,7 +240,7 @@
       const origin = window.location.origin;
       document.getElementById('url-teleprompter').textContent = `${origin}/teleprompter.html?key=YOUR_KEY`;
       document.getElementById('url-overlay').textContent = `${origin}/overlay.html`;
-      document.getElementById('url-wheel').textContent = `${origin}/valorant-wheel?key=YOUR_KEY`;
+      document.getElementById('url-wheel').textContent = `${origin}/valorant-wheel`;
 
       const statusText = document.getElementById('status-text');
       const feedbackEl = document.getElementById('test-feedback');

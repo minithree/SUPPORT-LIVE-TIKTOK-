@@ -43,11 +43,19 @@ import {
   toPublicSoundEffect,
 } from './lib/myinstants.js';
 import {
+  extractRoomUsers,
   extractTikTokComment,
   extractTikTokGift,
   extractTikTokUser,
   extractViewerCount,
 } from './lib/tiktokPayload.js';
+import {
+  DEFAULT_MEMBER_MIN_STAY_SEC,
+  MEMBER_COOLDOWN_MS,
+  MEMBER_SWEEP_INTERVAL_MS,
+  MemberStayTracker,
+  normalizeMemberMinStaySec,
+} from './lib/memberGreeter.js';
 import {
   DEFAULT_VND_PER_COIN,
   WHEEL_SPIN_DURATION_MS,
@@ -70,8 +78,6 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const WATCHDOG_TIMEOUT_MS = Math.max(3000, Number(process.env.SILENCE_WATCHDOG_MS) || 20000);
 const FOLLOW_COOLDOWN_MS = 5 * 60 * 1000;
-const MEMBER_COOLDOWN_MS = 10 * 60 * 1000;
-const MEMBER_BATCH_WINDOW_MS = 3000;
 
 process.on('uncaughtException', (err) => {
   console.error('[uncaughtException]', err?.stack || err?.message || err);
@@ -131,6 +137,7 @@ const DEFAULT_CONFIG = {
   ttsSpeed: 1,
   maxCommentLength: 240,
   readUsername: true,
+  memberMinStaySec: DEFAULT_MEMBER_MIN_STAY_SEC,
   liveReminderIntervalMin: 10,
   liveReminderText: 'Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!',
   bannedWords: [...DEFAULT_BANNED_WORDS],
@@ -221,6 +228,7 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     ttsSpeed: Number.isFinite(rawSpeed) ? Math.max(0.25, Math.min(2, Math.round(rawSpeed * 100) / 100)) : 1,
     maxCommentLength: Number.isFinite(rawMaxComment) ? Math.max(40, Math.min(500, Math.round(rawMaxComment))) : 240,
     readUsername: raw?.readUsername !== undefined ? Boolean(raw.readUsername) : Boolean(base.readUsername),
+    memberMinStaySec: normalizeMemberMinStaySec(raw?.memberMinStaySec ?? base.memberMinStaySec ?? DEFAULT_MEMBER_MIN_STAY_SEC),
     liveReminderIntervalMin: Number.isFinite(rawInterval) ? Math.max(5, Math.min(120, Math.round(rawInterval))) : 10,
     liveReminderText: String(raw?.liveReminderText ?? base.liveReminderText).replace(/\s+/g, ' ').trim().slice(0, 220) || DEFAULT_CONFIG.liveReminderText,
     bannedWords: rawBanned.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 200),
@@ -295,7 +303,6 @@ function toPublicConfig() {
     ttsFallbackChain: describeTtsFallbackChain(activeConfig.ttsProvider),
     openrouterConfigured: Boolean(String(process.env.OPENROUTER_API_KEY || '').trim()),
     geminiConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
-    overlayApiKeyConfigured: Boolean(String(process.env.OVERLAY_API_KEY || '').trim()),
   };
 }
 
@@ -351,9 +358,11 @@ let isProcessingOverlayQueue = false;
 
 const pendingGiftCombos = new Map();
 const followCooldowns = new Map();
-const memberCooldowns = new Map();
-let pendingMemberNames = [];
-let memberBatchTimer = null;
+const memberTracker = new MemberStayTracker({
+  minStayMs: activeConfig.memberMinStaySec * 1000,
+  cooldownMs: MEMBER_COOLDOWN_MS,
+});
+let memberSweepTimer = null;
 let liveReminderTimer = null;
 
 function countAuthedTeleprompters() {
@@ -381,7 +390,6 @@ function getValorantWheelState(overrides = {}) {
   return {
     ...wheelManager.getState(overrides),
     wheelClients: countValorantWheelClients(),
-    overlayKeyRequired: Boolean(String(process.env.OVERLAY_API_KEY || '').trim()),
   };
 }
 
@@ -487,6 +495,7 @@ function getSseSnapshot() {
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     valorantWheel: getValorantWheelState(),
+    memberGreeting: memberTracker.getStats(),
     webhookConfigured: Boolean(String(process.env.WEBHOOK_SECRET || '').trim()),
     soundEffects: soundEffects.map(toPublicSoundEffect),
     sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
@@ -810,16 +819,36 @@ function isOnCooldown(map, key, ttlMs) {
   return false;
 }
 
+function stopMemberSweepTimer() {
+  if (memberSweepTimer) {
+    clearInterval(memberSweepTimer);
+    memberSweepTimer = null;
+  }
+}
+
 function flushMemberBatch() {
-  memberBatchTimer = null;
-  if (pendingMemberNames.length === 0) return;
-  const names = pendingMemberNames.splice(0, 5);
-  const spokenText = `Chào mừng ${names.join(', ')} đã vào xem live!`;
-  stats.member += names.length;
-  pushLog({ type: 'member', user: names.join(', '), text: spokenText });
-  if (activeConfig.enabledEvents.member) {
+  if (!activeConfig.enabledEvents.member) {
+    memberTracker.pruneExpired();
+    if (memberTracker.pending.size === 0 && memberTracker.ready.length === 0) {
+      stopMemberSweepTimer();
+    }
+    return;
+  }
+  const names = memberTracker.flushReady();
+  if (names.length > 0) {
+    const spokenText = `Chào mừng ${names.join(', ')} đã vào xem live!`;
+    stats.member += names.length;
+    pushLog({ type: 'member', user: names.join(', '), text: spokenText });
     enqueueLiveSpeech({ type: 'member', user: names[0], text: spokenText });
   }
+  if (memberTracker.pending.size === 0 && memberTracker.ready.length === 0) {
+    stopMemberSweepTimer();
+  }
+}
+
+function ensureMemberSweepTimer() {
+  if (memberSweepTimer) return;
+  memberSweepTimer = setInterval(flushMemberBatch, MEMBER_SWEEP_INTERVAL_MS);
 }
 
 function scheduleLiveReminder() {
@@ -986,11 +1015,8 @@ function clearPendingCombos() {
 
 async function disconnectTikTok() {
   clearPendingCombos();
-  if (memberBatchTimer) {
-    clearTimeout(memberBatchTimer);
-    memberBatchTimer = null;
-    pendingMemberNames = [];
-  }
+  stopMemberSweepTimer();
+  memberTracker.reset();
   if (tiktokConnection) {
     try {
       tiktokConnection.removeAllListeners();
@@ -1078,15 +1104,28 @@ async function connectTikTok(rawUsername) {
   conn.on(WebcastEvent.ROOM_USER, (data) => {
     if (tiktokConnection !== conn) return;
     state.viewerCount = extractViewerCount(data);
+    if (activeConfig.enabledEvents.member && memberTracker.pending.size > 0) {
+      const roomUsers = extractRoomUsers(data);
+      for (const u of roomUsers) {
+        const displayUser = u.nickname || u.uniqueId;
+        const key = u.userId || u.uniqueId || displayUser;
+        memberTracker.recordPresence({ key, name: displayUser, suppressGreeting: false });
+      }
+      if (memberTracker.ready.length > 0) {
+        flushMemberBatch();
+      }
+    }
     broadcastStatus();
   });
 
   conn.on(WebcastEvent.CHAT, (data) => {
-    const { nickname, uniqueId } = extractTikTokUser(data);
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const rawComment = extractTikTokComment(data);
     if (!rawComment) return;
 
     const displayUser = nickname || uniqueId;
+    const memberKey = userId || uniqueId || displayUser;
+    memberTracker.recordPresence({ key: memberKey, name: displayUser, suppressGreeting: true });
     recordTeleprompterChat({ user: displayUser, text: rawComment });
 
     const filtered = filterChatText(rawComment, activeConfig.bannedWords, activeConfig.chatFilterMode);
@@ -1128,6 +1167,11 @@ async function connectTikTok(rawUsername) {
     const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const { giftId, giftName, giftType, repeatCount, repeatEnd, diamondCount } = extractTikTokGift(data);
     const displayUser = nickname || uniqueId;
+    memberTracker.recordPresence({
+      key: userId || uniqueId || displayUser,
+      name: displayUser,
+      suppressGreeting: true,
+    });
     const comboKey = `${userId}:${giftId || giftName}`;
 
     if (giftType === 1 && !repeatEnd) {
@@ -1154,6 +1198,7 @@ async function connectTikTok(rawUsername) {
     const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const displayUser = nickname || uniqueId;
     const key = userId || uniqueId || displayUser;
+    memberTracker.recordPresence({ key, name: displayUser, suppressGreeting: true });
     if (isOnCooldown(followCooldowns, key, FOLLOW_COOLDOWN_MS)) return;
 
     const spokenText = `Cảm ơn ${displayUser} đã follow kênh!`;
@@ -1164,19 +1209,36 @@ async function connectTikTok(rawUsername) {
     }
   });
 
+  conn.on(WebcastEvent.LIKE, (data) => {
+    if (!activeConfig.enabledEvents.member || memberTracker.pending.size === 0) return;
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
+    const displayUser = nickname || uniqueId;
+    const key = userId || uniqueId || displayUser;
+    const res = memberTracker.recordPresence({ key, name: displayUser, suppressGreeting: false });
+    if (res.confirmed) {
+      flushMemberBatch();
+    }
+  });
+
+  conn.on(WebcastEvent.SHARE, (data) => {
+    if (!activeConfig.enabledEvents.member || memberTracker.pending.size === 0) return;
+    const { userId, nickname, uniqueId } = extractTikTokUser(data);
+    const displayUser = nickname || uniqueId;
+    const key = userId || uniqueId || displayUser;
+    const res = memberTracker.recordPresence({ key, name: displayUser, suppressGreeting: false });
+    if (res.confirmed) {
+      flushMemberBatch();
+    }
+  });
+
   conn.on(WebcastEvent.MEMBER, (data) => {
     if (!activeConfig.enabledEvents.member) return;
     const { userId, nickname, uniqueId } = extractTikTokUser(data);
     const displayUser = nickname || uniqueId;
     const key = userId || uniqueId || displayUser;
-    if (isOnCooldown(memberCooldowns, key, MEMBER_COOLDOWN_MS)) return;
-
-    pendingMemberNames.push(displayUser);
-    if (pendingMemberNames.length >= 5) {
-      if (memberBatchTimer) clearTimeout(memberBatchTimer);
-      flushMemberBatch();
-    } else if (!memberBatchTimer) {
-      memberBatchTimer = setTimeout(flushMemberBatch, MEMBER_BATCH_WINDOW_MS);
+    const res = memberTracker.recordJoin({ key, name: displayUser });
+    if (res.tracked) {
+      ensureMemberSweepTimer();
     }
   });
 
@@ -1219,20 +1281,7 @@ io.on('connection', (socket) => {
   }
 
   if (role === 'valorant-wheel') {
-    const providedOverlayKey = socket.handshake.auth?.key ?? socket.handshake.query?.key ?? '';
-    if (!verifyWebhookRequest(providedOverlayKey, process.env.OVERLAY_API_KEY)) {
-      socket.data.valorantWheelAuthorized = false;
-      socket.emit('valorant_wheel:auth', {
-        authorized: false,
-        reason: 'unauthorized',
-        message: 'Truy cập bị từ chối: thiếu hoặc sai OVERLAY_API_KEY (?key=).',
-      });
-      return;
-    }
-
-    socket.data.valorantWheelAuthorized = true;
     socket.join('valorant_wheel_clients');
-    socket.emit('valorant_wheel:auth', { authorized: true, reason: 'ok' });
 
     const wheelOverrides = {
       pool: socket.handshake.query?.pool,
@@ -1449,6 +1498,7 @@ app.get('/api/health', (_req, res) => {
     valorantWheelEnabled: Boolean(activeConfig.valorantWheelEnabled),
     valorantWheelQueueLength: wheelManager.queue.length,
     valorantWheelClients: countValorantWheelClients(),
+    memberGreeting: memberTracker.getStats(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
 });
@@ -1497,6 +1547,7 @@ app.post('/api/config', (req, res) => {
     runtimeTtsApiKey = body.ttsApiKey.trim();
   }
   syncWheelConfigToManager();
+  memberTracker.setMinStaySec(activeConfig.memberMinStaySec);
   scheduleLiveReminder();
   syncTeleprompterState(prevEnabled, { logChange: true });
   io.to('teleprompter_authed').emit('teleprompter:model', {
@@ -1524,16 +1575,6 @@ app.post('/api/teleprompter/toggle', (req, res) => {
   });
 });
 
-function verifyOverlayApiRequest(req) {
-  const provided =
-    req.get('x-api-key') ||
-    (req.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
-    req.query?.key ||
-    req.body?.key ||
-    '';
-  return verifyWebhookRequest(provided, process.env.OVERLAY_API_KEY);
-}
-
 app.get('/api/overlay/valorant-wheel/state', (req, res) => {
   const overrides = {
     pool: req.query?.pool,
@@ -1547,10 +1588,6 @@ app.get('/api/overlay/valorant-wheel/state', (req, res) => {
 });
 
 app.post('/api/overlay/valorant-wheel/toggle', (req, res) => {
-  if (!verifyOverlayApiRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
-    return;
-  }
   const prevEnabled = Boolean(activeConfig.valorantWheelEnabled);
   const nextEnabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : !prevEnabled;
   activeConfig = saveConfigStore({
@@ -1577,10 +1614,6 @@ app.post('/api/overlay/valorant-wheel/toggle', (req, res) => {
 });
 
 app.post('/api/overlay/valorant-wheel/trigger', (req, res) => {
-  if (!verifyOverlayApiRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
-    return;
-  }
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const result = handleValorantWheelTrigger({
     donor: body.donor ?? body.nickname ?? body.user ?? 'Viewer',
@@ -1603,10 +1636,6 @@ app.post('/api/overlay/valorant-wheel/trigger', (req, res) => {
 });
 
 app.post('/api/overlay/valorant-wheel/spin-next', (req, res) => {
-  if (!verifyOverlayApiRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
-    return;
-  }
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const result = handleValorantWheelSpinNext({
     pool: body.pool,
@@ -1619,11 +1648,7 @@ app.post('/api/overlay/valorant-wheel/spin-next', (req, res) => {
   });
 });
 
-app.post('/api/overlay/valorant-wheel/clear', (req, res) => {
-  if (!verifyOverlayApiRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized: sai hoặc thiếu OVERLAY_API_KEY.' });
-    return;
-  }
+app.post('/api/overlay/valorant-wheel/clear', (_req, res) => {
   const cleared = handleValorantWheelClear();
   res.json({
     ok: true,
