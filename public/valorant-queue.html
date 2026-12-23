@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VALORANT Queue Overlay · Noel</title>
+  <meta name="description" content="Widget OBS nhỏ gọn theo phong cách Giáng sinh hiển thị thanh tiến độ Hoa hồng / TikTok X/50 và hàng chờ quay Agent VALORANT." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --card-bg: rgba(15, 23, 42, 0.80);
+      --card-border: rgba(255, 255, 255, 0.18);
+      --xmas-red: #dc2626;
+      --xmas-burgundy: #b91c1c;
+      --xmas-pine: #15803d;
+      --xmas-gold: #facc15;
+      --xmas-snow: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      background-color: transparent !important;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      color: var(--xmas-snow);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stage {
+      width: 100%;
+      height: 100%;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      align-items: flex-end;
+      pointer-events: none;
+    }
+
+    .stage.is-left { align-items: flex-start; }
+    .stage.is-bottom { justify-content: flex-end; }
+
+    /* Khung Glassmorphism phong cách Noel */
+    .xmas-card {
+      width: 320px;
+      max-width: calc(100vw - 36px);
+      background: var(--card-bg);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid var(--card-border);
+      border-radius: 14px;
+      padding-top: 4px;
+      color: var(--xmas-snow);
+      position: relative;
+      overflow: hidden;
+      background-clip: padding-box;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46);
+    }
+
+    /* Viền kẹo gậy đỏ - trắng */
+    .xmas-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #dc2626,
+        #dc2626 10px,
+        #f8fafc 10px,
+        #f8fafc 20px
+      );
+      z-index: 2;
+    }
+
+    .snow-layer {
+      position: absolute;
+      inset: 4px 0 0 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    .snowflake {
+      position: absolute;
+      top: -6px;
+      width: 2.5px;
+      height: 2.5px;
+      border-radius: 999px;
+      background: rgba(248, 250, 252, 0.55);
+      animation: snowFall linear infinite;
+    }
+
+    @keyframes snowFall {
+      0% { transform: translateY(-6px) translateX(0); opacity: 0; }
+      20% { opacity: 0.7; }
+      85% { opacity: 0.65; }
+      100% { transform: translateY(240px) translateX(8px); opacity: 0; }
+    }
+
+    .card-inner {
+      position: relative;
+      z-index: 1;
+      padding: 12px 14px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 0.88rem;
+      font-weight: 800;
+      color: var(--xmas-snow);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .count-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--xmas-pine);
+      border: 1px solid rgba(187, 247, 208, 0.35);
+      color: #f8fafc;
+      font-size: 0.72rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .count-badge.is-waiting {
+      background-color: var(--xmas-burgundy);
+      border-color: rgba(254, 202, 202, 0.4);
+    }
+
+    .count-badge.is-off {
+      background-color: rgba(71, 85, 105, 0.7);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    /* Progress Bar kẹo gậy */
+    .progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .progress-label {
+      color: var(--text-secondary);
+    }
+
+    .progress-value {
+      color: var(--xmas-gold);
+    }
+
+    .progress-wrap {
+      position: relative;
+      padding: 4px 0;
+    }
+
+    .xmas-progress-track {
+      width: 100%;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .xmas-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #ef4444,
+        #ef4444 10px,
+        #f8fafc 10px,
+        #f8fafc 16px
+      );
+      background-size: 40px 40px;
+      animation: candyMove 1.2s linear infinite;
+      transition: width 0.35s ease;
+    }
+
+    @keyframes candyMove {
+      0% { background-position: 0 0; }
+      100% { background-position: 40px 0; }
+    }
+
+    .progress-marker {
+      position: absolute;
+      top: 50%;
+      left: 0%;
+      transform: translate(-50%, -50%);
+      font-size: 16px;
+      line-height: 1;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+      transition: left 0.35s ease;
+      pointer-events: none;
+    }
+
+    /* Ready Banner */
+    .ready-banner {
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(185, 28, 28, 0.32);
+      border: 1.5px solid var(--xmas-gold);
+      color: var(--xmas-gold);
+      font-size: 0.80rem;
+      font-weight: 800;
+      text-align: center;
+      animation: softPulse 1.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes softPulse {
+      from { box-shadow: 0 0 4px rgba(250, 204, 21, 0.25); opacity: 0.88; }
+      to { box-shadow: 0 0 14px rgba(250, 204, 21, 0.72); opacity: 1; }
+    }
+
+    .queue-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .queue-empty {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.16);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.70);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.76rem;
+    }
+
+    .queue-item.is-next {
+      border-color: rgba(250, 204, 21, 0.55);
+      background: rgba(185, 28, 28, 0.20);
+    }
+
+    .queue-item-label {
+      font-weight: 700;
+      color: var(--xmas-snow);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .queue-item.is-next .queue-item-label {
+      color: #fef08a;
+    }
+
+    .queue-item-meta {
+      font-size: 0.70rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .snowflake, .xmas-progress-fill, .ready-banner { animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main id="queue-stage" class="stage">
+    <section class="xmas-card" aria-label="Hàng chờ quay Agent VALORANT">
+      <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+      <div class="card-inner">
+        <header class="header">
+          <h1 class="title">🎄 Quay Agent VALORANT</h1>
+          <span id="wheel-queue-badge" class="count-badge mono">0 chờ</span>
+        </header>
+
+        <div class="progress-meta">
+          <span class="progress-label">Hoa hồng / TikTok</span>
+          <span id="progress-value" class="progress-value mono">0/50</span>
+        </div>
+
+        <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0" id="progress-bar-a11y">
+          <div class="xmas-progress-track">
+            <div id="progress-fill" class="xmas-progress-fill"></div>
+          </div>
+          <span id="progress-marker" class="progress-marker" aria-hidden="true">🎅</span>
+        </div>
+
+        <div id="ready-banner" class="ready-banner hidden">
+          🎁 Ván sau: Quay Agent!
+        </div>
+
+        <div id="wheel-queue-list" class="queue-list" aria-live="polite">
+          <div class="queue-empty">Tích đủ 50 Hoa hồng hoặc TikTok để thêm lượt quay.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const stage = document.getElementById('queue-stage');
+      if (params.get('align') === 'left') stage.classList.add('is-left');
+      if (params.get('pos') === 'bottom') stage.classList.add('is-bottom');
+
+      const snowLayer = document.getElementById('snow-layer');
+      for (let i = 0; i < 12; i += 1) {
+        const flake = document.createElement('span');
+        flake.className = 'snowflake';
+        flake.style.left = `${(i * 8.5 + 4) % 97}%`;
+        flake.style.animationDuration = `${6.5 + (i % 4) * 1.4}s`;
+        flake.style.animationDelay = `${-(i * 0.8)}s`;
+        snowLayer.appendChild(flake);
+      }
+
+      const badgeEl = document.getElementById('wheel-queue-badge');
+      const progressValueEl = document.getElementById('progress-value');
+      const progressFillEl = document.getElementById('progress-fill');
+      const progressMarkerEl = document.getElementById('progress-marker');
+      const progressA11yEl = document.getElementById('progress-bar-a11y');
+      const readyBannerEl = document.getElementById('ready-banner');
+      const queueListEl = document.getElementById('wheel-queue-list');
+
+      function render(state) {
+        if (!state) return;
+        const enabled = Boolean(state.enabled);
+        const target = Math.max(1, Number(state.target) || 50);
+        const progress = Math.max(0, Math.min(target, Number(state.progress) || 0));
+        const pct = Math.round((progress / target) * 100);
+        const list = Array.isArray(state.wheelQueue)
+          ? state.wheelQueue
+          : Array.isArray(state.queue)
+            ? state.queue
+            : [];
+
+        progressValueEl.textContent = `${progress}/${target}`;
+        progressFillEl.style.width = `${pct}%`;
+        // Keep marker inside visible rounded track bounds
+        const markerPct = Math.max(4, Math.min(96, pct));
+        progressMarkerEl.style.left = `${markerPct}%`;
+        progressMarkerEl.textContent = pct >= 80 ? '⭐' : '🎅';
+        progressA11yEl.setAttribute('aria-valuemax', String(target));
+        progressA11yEl.setAttribute('aria-valuenow', String(progress));
+
+        badgeEl.classList.remove('is-waiting', 'is-off');
+        if (!enabled) {
+          badgeEl.textContent = 'ĐANG TẮT';
+          badgeEl.classList.add('is-off');
+        } else if (list.length > 0) {
+          badgeEl.textContent = `${list.length} lượt chờ`;
+          badgeEl.classList.add('is-waiting');
+        } else {
+          badgeEl.textContent = '0 chờ';
+        }
+
+        readyBannerEl.classList.toggle('hidden', list.length === 0);
+
+        queueListEl.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'queue-empty';
+          empty.textContent = enabled
+            ? 'Tích đủ 50 Hoa hồng hoặc TikTok để thêm lượt quay.'
+            : 'Vòng quay Agent hiện đang tạm tắt.';
+          queueListEl.appendChild(empty);
+          return;
+        }
+
+        list.slice(0, 4).forEach((job, idx) => {
+          const row = document.createElement('div');
+          row.className = idx === 0 ? 'queue-item is-next' : 'queue-item';
+
+          const label = document.createElement('span');
+          label.className = 'queue-item-label';
+          const donor = job.donor || 'Viewer';
+          label.textContent = idx === 0
+            ? `Ván tiếp theo: Lượt #1 (${donor})`
+            : `Chờ: Lượt #${idx + 1} (${donor})`;
+
+          const meta = document.createElement('span');
+          meta.className = 'queue-item-meta mono';
+          meta.textContent = `${job.coins || 50} xu`;
+
+          row.appendChild(label);
+          row.appendChild(meta);
+          queueListEl.appendChild(row);
+        });
+
+        if (list.length > 4) {
+          const more = document.createElement('div');
+          more.className = 'queue-empty';
+          more.textContent = `+${list.length - 4} lượt khác đang xếp hàng`;
+          queueListEl.appendChild(more);
+        }
+      }
+
+      fetch('/valorant/state')
+        .then((r) => r.json())
+        .then((data) => {
+          if (data && data.ok) render(data);
+        })
+        .catch(() => {});
+
+      const socket = window.io({
+        auth: { role: 'valorant-queue' },
+        query: { role: 'valorant-queue' },
+        reconnection: true,
+        reconnectionDelay: 1000,
+      });
+
+      socket.on('wheel:updateQueue', render);
+      socket.on('valorant_wheel:state', render);
+    })();
+  </script>
+</body>
+</html>

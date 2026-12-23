@@ -38,6 +38,13 @@ import {
   buildAgentPool,
   convertAmountVndToCoins,
 } from './valorantWheel.js';
+import {
+  SONG_STATUS_MISSING_TITLE,
+  SONG_STATUS_WAITING_TITLE,
+  SongQueueManager,
+  isWheelProgressGift,
+  matchSongGift,
+} from './songQueue.js';
 
 test('Teleprompter auth enforces TELEPROMPTER_KEY, gating prevents token burn when OFF, and overlay filters < 2 chars', () => {
   assert.equal(verifyTeleprompterKey('secret123', '').authorized, false);
@@ -461,4 +468,111 @@ test('extractRoomUsers supports v2 and v3 protobuf shapes and deduplicates users
   assert.equal(users[1].uniqueId, 'lan_gg');
   assert.equal(users[2].nickname, 'Huy');
 });
+
+test('SongQueueManager strict-matches 3 singing gifts, focuses sender for 90s, expires cleanly, and accepts Zypage >= 15k', () => {
+  assert.equal(matchSongGift({ giftName: 'Mũ lưỡi trai' })?.coins, 99);
+  assert.equal(matchSongGift({ giftName: 'Singing Sushi' })?.coins, 299);
+  assert.equal(matchSongGift({ giftName: 'Vương miện rồng' })?.coins, 500);
+  assert.equal(matchSongGift({ giftName: 'Rose' }), null);
+  assert.equal(matchSongGift({ giftName: 'Galaxy' }), null);
+
+  assert.equal(isWheelProgressGift('Rose'), true);
+  assert.equal(isWheelProgressGift('Hoa hồng'), true);
+  assert.equal(isWheelProgressGift('TikTok'), true);
+  assert.equal(isWheelProgressGift('Logo TikTok'), true);
+  assert.equal(isWheelProgressGift('Lion'), false);
+
+  let now = 10_000;
+  const sm = new SongQueueManager({
+    enabled: true,
+    maxQueue: 3,
+    focusTimeoutMs: 90_000,
+    nowFn: () => now,
+  });
+
+  // Gift 1 locks userId 'u1' (and alias 'minh_id')
+  const g1 = sm.registerGiftRequest({
+    userId: 'u1',
+    uniqueId: 'minh_id',
+    user: 'Minh',
+    giftName: 'Mũ lưỡi trai',
+  });
+  assert.equal(g1.ok, true);
+  assert.ok(g1.slot);
+  assert.equal(g1.slot.songName, SONG_STATUS_WAITING_TITLE);
+  assert.equal(g1.slot.focusActive, true);
+  assert.equal(sm.activeSingers.size, 2);
+
+  // Another user chatting must NOT hijack Minh's slot
+  const wrongUser = sm.captureChatComment({ userId: 'u99', uniqueId: 'other', user: 'Other', comment: 'Nơi này có anh' });
+  assert.equal(wrongUser.matched, false);
+
+  // Minh chats within 90s -> binds to slot #1 and clears Focus lock
+  now += 20_000;
+  const captured = sm.captureChatComment({ userId: 'u1', uniqueId: 'minh_id', user: 'Minh', comment: 'Nơi này có anh' });
+  assert.equal(captured.matched, true);
+  assert.equal(captured.slot.songName, 'Nơi này có anh');
+  assert.equal(captured.slot.focusActive, false);
+  assert.equal(sm.activeSingers.size, 0);
+
+  // Gift 2 expires after 90s -> slot stays in queue with "Chưa ghi tên bài"
+  const g2 = sm.registerGiftRequest({
+    userId: 'u2',
+    uniqueId: 'lan_id',
+    user: 'Lan',
+    giftName: 'Sushi ca hát',
+  });
+  assert.equal(g2.ok, true);
+  now += 91_000;
+  const expired = sm.pruneExpiredFocus({ now });
+  assert.equal(expired.changed, true);
+  assert.equal(sm.queue[1].songName, SONG_STATUS_MISSING_TITLE);
+  assert.equal(sm.queue[1].focusActive, false);
+
+  // Manual edit overrides title cleanly
+  const edited = sm.editSlotSong({ queueId: sm.queue[1].id, songName: 'Tháng tư là lời nói dối của em' });
+  assert.equal(edited.ok, true);
+  assert.equal(sm.queue[1].songName, 'Tháng tư là lời nói dối của em');
+
+  // Zypage donation < 15k rejected for song queue; >= 15k fills slot #3 directly without Focus
+  assert.equal(sm.registerDonateRequest({ user: 'An', amount: 10000, message: 'Test' }).ok, false);
+  const zp = sm.registerDonateRequest({ user: 'Huy', amount: 20000, message: 'Cắt đôi nỗi sầu' });
+  assert.equal(zp.ok, true);
+  assert.ok(zp.slot);
+  assert.equal(zp.slot.focusActive, false);
+  assert.equal(zp.slot.songName, 'Cắt đôi nỗi sầu');
+
+  // Queue is now full (3/3)
+  assert.equal(sm.registerGiftRequest({ userId: 'u4', user: 'Khanh', giftName: 'Dragon Crown' }).reason, 'queue_full');
+
+  // Complete next removes #1
+  assert.equal(sm.completeNext().ok, true);
+  assert.equal(sm.queue.length, 2);
+
+  // Skip removes specified slot
+  assert.equal(sm.skipSlot(sm.queue[1].id).ok, true);
+  assert.equal(sm.queue.length, 1);
+});
+
+test('ValorantWheelManager accumulates Rose/TikTok gifts to 50, preserves remainder, and supports skipNext', () => {
+  const wheel = new ValorantWheelManager({ enabled: true, rngFn: () => 0.1 });
+
+  const r1 = wheel.addRoseProgress({ donor: 'An', giftName: 'Rose', count: 30 });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.progress, 30);
+  assert.equal(r1.addedSpins, 0);
+  assert.equal(wheel.queue.length, 0);
+
+  // +95 TikTok gifts -> total 125 -> adds 2 spins and keeps remainder 25
+  const r2 = wheel.addRoseProgress({ donor: 'Bình', giftName: 'TikTok', count: 95 });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.addedSpins, 2);
+  assert.equal(r2.progress, 25);
+  assert.equal(wheel.getState().wheelQueue.length, 2);
+
+  const skipped = wheel.skipNext();
+  assert.equal(skipped.ok, true);
+  assert.equal(wheel.queue.length, 1);
+});
+
 

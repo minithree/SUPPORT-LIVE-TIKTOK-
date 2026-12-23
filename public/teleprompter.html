@@ -455,6 +455,140 @@
       transform: none;
     }
 
+    /* Compact Noel Control Strips (Song Queue & VALORANT Wheel) */
+    .ops-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    @media (min-width: 720px) {
+      .ops-grid {
+        grid-template-columns: 1.35fr 1fr;
+      }
+    }
+
+    .ops-card {
+      background-color: var(--bg-surface);
+      border: 1px solid #2a2a2a;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .ops-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .ops-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: #7f1d1d;
+      color: #fef2f2;
+      font-size: 0.72rem;
+      font-weight: 800;
+    }
+
+    .ops-badge.is-gold {
+      background-color: rgba(250, 204, 21, 0.16);
+      color: var(--prompt-yellow);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+    }
+
+    .ops-current {
+      padding: 8px 10px;
+      border-radius: 9px;
+      background-color: #000000;
+      border: 1px solid #27272a;
+      font-size: 0.85rem;
+      line-height: 1.35;
+      min-height: 44px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    .ops-current.is-focus {
+      border-color: #facc15;
+    }
+
+    .ops-current-sub {
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+
+    .ops-current-title {
+      font-weight: 700;
+      color: var(--prompt-yellow);
+      word-break: break-word;
+    }
+
+    .ops-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .ops-btn {
+      flex: 1 1 auto;
+      min-height: 42px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background-color: #0a0a0a;
+      border: 1.5px solid #3a3a3a;
+      color: var(--text-primary);
+      font-size: 0.80rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .ops-btn:active { transform: scale(0.98); }
+    .ops-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .ops-btn.is-green {
+      border-color: #16a34a;
+      color: #86efac;
+    }
+
+    .ops-btn.is-red {
+      border-color: #ef4444;
+      color: #fca5a5;
+    }
+
+    .ops-btn.is-gold {
+      border-color: #eab308;
+      color: #fde047;
+    }
+
+    .song-edit-form {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .song-edit-input {
+      flex: 1 1 auto;
+      min-height: 38px;
+      padding: 6px 10px;
+      background-color: #000000;
+      border: 1px solid #eab308;
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-size: 0.85rem;
+    }
+
     @media (min-width: 900px) {
       .app-shell {
         padding: 20px 28px;
@@ -472,31 +606,7 @@
   </style>
 </head>
 <body>
-  <main id="lock-screen" class="lock-screen" aria-labelledby="lock-heading">
-    <section class="lock-card">
-      <h1 id="lock-heading" class="lock-title">Màn hình khóa Teleprompter</h1>
-      <p class="lock-desc">
-        Cần mã xác thực hợp lệ trên URL <span class="mono">?key=...</span> khớp với biến môi trường <span class="mono">TELEPROMPTER_KEY</span> để xem gợi ý AI và gọi trợ lý thoại.
-      </p>
-      <div id="lock-error-box" class="lock-error" role="alert">
-        Đang kiểm tra khóa truy cập...
-      </div>
-      <form id="lock-form" class="lock-form">
-        <label class="lock-label" for="input-teleprompter-key">Nhập mã TELEPROMPTER_KEY</label>
-        <input
-          id="input-teleprompter-key"
-          class="lock-input"
-          type="password"
-          autocomplete="off"
-          placeholder="Nhập mã khóa..."
-          required
-        />
-        <button id="btn-unlock" type="submit" class="lock-submit">Mở khóa Teleprompter</button>
-      </form>
-    </section>
-  </main>
-
-  <div id="teleprompter-app" class="app-shell hidden">
+  <div id="teleprompter-app" class="app-shell">
     <header class="status-bar" aria-label="Trạng thái kết nối và đồng hồ">
       <div class="status-row-top">
         <span class="socket-telemetry">
@@ -538,6 +648,42 @@
       <div id="ai-error-box" class="prompt-error hidden" role="alert"></div>
     </section>
 
+    <section class="ops-grid" aria-label="Điều khiển Hát và Vòng quay Agent">
+      <div class="ops-card">
+        <div class="ops-header">
+          <span>🎄 Hàng chờ Hát (Focus 90s)</span>
+          <span id="tp-song-badge" class="ops-badge mono">0/3</span>
+        </div>
+        <div id="tp-song-current" class="ops-current">
+          <span class="ops-current-sub">Chưa có bài hát trong hàng chờ.</span>
+        </div>
+        <form id="tp-song-edit-form" class="song-edit-form hidden">
+          <input id="tp-song-edit-input" class="song-edit-input" type="text" maxlength="120" placeholder="Nhập lại tên bài hát..." aria-label="Tên bài hát mới" />
+          <button type="submit" class="ops-btn is-gold" style="flex: 0 0 auto;">Lưu</button>
+          <button id="tp-song-edit-cancel" type="button" class="ops-btn" style="flex: 0 0 auto;">Hủy</button>
+        </form>
+        <div class="ops-actions">
+          <button id="btn-song-next" type="button" class="ops-btn is-green" disabled>✅ Trả bài xong</button>
+          <button id="btn-song-skip" type="button" class="ops-btn is-red" disabled>❌ Bỏ qua</button>
+          <button id="btn-song-edit" type="button" class="ops-btn is-gold" disabled>✏️ Sửa tên bài</button>
+        </div>
+      </div>
+
+      <div class="ops-card">
+        <div class="ops-header">
+          <span>🎅 Vòng quay Agent</span>
+          <span id="tp-wheel-badge" class="ops-badge is-gold mono">0/50 · 0 chờ</span>
+        </div>
+        <div id="tp-wheel-current" class="ops-current">
+          <span class="ops-current-sub">Chưa có lượt chờ quay Agent.</span>
+        </div>
+        <div class="ops-actions">
+          <button id="btn-wheel-trigger" type="button" class="ops-btn is-green" disabled>🎁 Quay Agent ván sau</button>
+          <button id="btn-wheel-skip" type="button" class="ops-btn is-red" disabled>Bỏ qua</button>
+        </div>
+      </div>
+    </section>
+
     <section class="chat-panel" aria-labelledby="chat-feed-heading">
       <div class="chat-header">
         <span id="chat-feed-heading">Chat TikTok gần nhất (tối đa 8 tin)</span>
@@ -558,11 +704,6 @@
   <script src="/socket.io/socket.io.js"></script>
   <script>
     (function () {
-      const lockScreen = document.getElementById('lock-screen');
-      const lockErrorBox = document.getElementById('lock-error-box');
-      const lockForm = document.getElementById('lock-form');
-      const lockInput = document.getElementById('input-teleprompter-key');
-      const appShell = document.getElementById('teleprompter-app');
 
       const socketDot = document.getElementById('socket-dot');
       const socketLabel = document.getElementById('socket-label');
@@ -583,15 +724,31 @@
       const chatCountEl = document.getElementById('chat-count');
       const btnManualPrompt = document.getElementById('btn-manual-prompt');
 
+      const tpSongBadge = document.getElementById('tp-song-badge');
+      const tpSongCurrent = document.getElementById('tp-song-current');
+      const tpSongEditForm = document.getElementById('tp-song-edit-form');
+      const tpSongEditInput = document.getElementById('tp-song-edit-input');
+      const tpSongEditCancel = document.getElementById('tp-song-edit-cancel');
+      const btnSongNext = document.getElementById('btn-song-next');
+      const btnSongSkip = document.getElementById('btn-song-skip');
+      const btnSongEdit = document.getElementById('btn-song-edit');
+
+      const tpWheelBadge = document.getElementById('tp-wheel-badge');
+      const tpWheelCurrent = document.getElementById('tp-wheel-current');
+      const btnWheelTrigger = document.getElementById('btn-wheel-trigger');
+      const btnWheelSkip = document.getElementById('btn-wheel-skip');
+
       const urlParams = new URLSearchParams(window.location.search);
       const authKey = (urlParams.get('key') || '').trim();
 
-      let isAuthorized = false;
+      let isAuthorized = true;
       let isLoadingPrompt = false;
       let teleprompterEnabled = false;
       let currentTopic = 'VALORANT / CS2';
       let currentAiModel = 'deepseek/deepseek-v4.1-flash-1214';
       let watchdogState = { timeoutMs: 20000, armed: false, paused: false, deadlineAt: null };
+      let songState = { enabled: true, maxQueue: 3, queue: [] };
+      let wheelState = { enabled: false, progress: 0, target: 50, wheelQueue: [], currentSpin: null };
       let wakeLockSentinel = null;
 
       function updateClock() {
@@ -763,37 +920,20 @@
           : '⚡ GỢI Ý CÂU NÓI MỚI';
       }
 
-      function showLockScreen(reasonMessage) {
-        isAuthorized = false;
-        appShell.classList.add('hidden');
-        lockScreen.classList.remove('hidden');
-        lockErrorBox.textContent = reasonMessage || 'Sai hoặc thiếu mã ?key=... để mở khóa Teleprompter.';
-        updateManualButtonState();
-      }
-
       function showTeleprompterApp() {
         isAuthorized = true;
-        lockScreen.classList.add('hidden');
-        appShell.classList.remove('hidden');
         updateManualButtonState();
         void requestScreenWakeLock();
       }
 
-      lockForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const entered = lockInput.value.trim();
-        if (!entered) return;
-        const nextUrl = new URL(window.location.href);
-        nextUrl.searchParams.set('key', entered);
-        window.location.assign(nextUrl.toString());
-      });
-
       const socket = window.io({
-        auth: { key: authKey, role: 'teleprompter' },
-        query: { key: authKey, role: 'teleprompter' },
+        auth: { role: 'teleprompter' },
+        query: { role: 'teleprompter' },
         reconnection: true,
         reconnectionDelay: 1000,
       });
+
+      showTeleprompterApp();
 
       socket.on('connect', () => {
         setSocketUi('online', 'Socket: Đã kết nối');
@@ -810,12 +950,8 @@
         updateManualButtonState();
       });
 
-      socket.on('teleprompter:auth', (data) => {
-        if (data && data.authorized) {
-          showTeleprompterApp();
-        } else {
-          showLockScreen(data?.message || 'Sai hoặc thiếu ?key=... hợp lệ.');
-        }
+      socket.on('teleprompter:auth', () => {
+        showTeleprompterApp();
       });
 
       socket.on('teleprompter:init', (payload) => {
@@ -831,7 +967,110 @@
         if (payload.watchdog) {
           watchdogState = payload.watchdog;
         }
+        if (payload.songQueue) {
+          songState = payload.songQueue;
+          renderSongOps();
+        }
+        if (payload.wheelState) {
+          wheelState = payload.wheelState;
+          renderWheelOps();
+        }
         renderTeleprompterPower();
+      });
+
+      function renderSongOps() {
+        const list = Array.isArray(songState.queue) ? songState.queue : [];
+        const maxQ = Number(songState.maxQueue) || 3;
+        tpSongBadge.textContent = `${list.length}/${maxQ}`;
+        btnSongNext.disabled = !isAuthorized || list.length === 0;
+        btnSongSkip.disabled = !isAuthorized || list.length === 0;
+        btnSongEdit.disabled = !isAuthorized || list.length === 0;
+
+        tpSongCurrent.classList.remove('is-focus');
+        tpSongCurrent.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('span');
+          empty.className = 'ops-current-sub';
+          empty.textContent = 'Chưa có bài hát trong hàng chờ.';
+          tpSongCurrent.appendChild(empty);
+          tpSongEditForm.classList.add('hidden');
+          return;
+        }
+
+        const first = list[0];
+        const isFocused = Boolean(first.focusActive && first.expireAt && first.expireAt > Date.now());
+        if (isFocused) tpSongCurrent.classList.add('is-focus');
+
+        const sub = document.createElement('span');
+        sub.className = 'ops-current-sub';
+        const leftTxt = isFocused
+          ? ` · Focus ${Math.max(1, Math.ceil((first.expireAt - Date.now()) / 1000))}s`
+          : '';
+        sub.textContent = `#1 ${first.giftIcon || '🎤'} ${first.user || 'Khán giả'} (${first.tierLabel || ''})${leftTxt}`;
+
+        const title = document.createElement('span');
+        title.className = 'ops-current-title';
+        title.textContent = first.songName || 'Đang chờ ghi tên bài...';
+
+        tpSongCurrent.appendChild(sub);
+        tpSongCurrent.appendChild(title);
+      }
+
+      function renderWheelOps() {
+        const progress = Number(wheelState.progress) || 0;
+        const target = Math.max(1, Number(wheelState.target) || 50);
+        const list = Array.isArray(wheelState.wheelQueue) ? wheelState.wheelQueue : [];
+        tpWheelBadge.textContent = `${progress}/${target} · ${list.length} chờ`;
+
+        const spinning = Boolean(wheelState.currentSpin);
+        btnWheelTrigger.disabled = !isAuthorized || list.length === 0 || spinning;
+        btnWheelSkip.disabled = !isAuthorized || list.length === 0;
+
+        tpWheelCurrent.innerHTML = '';
+        if (spinning) {
+          const sub = document.createElement('span');
+          sub.className = 'ops-current-sub';
+          sub.textContent = `Đang quay cho ${wheelState.currentSpin.donor || 'Viewer'}...`;
+          const title = document.createElement('span');
+          title.className = 'ops-current-title';
+          title.textContent = `Đích: ${wheelState.currentSpin.pickedAgent || '...'}`;
+          tpWheelCurrent.appendChild(sub);
+          tpWheelCurrent.appendChild(title);
+          return;
+        }
+        if (list.length === 0) {
+          const empty = document.createElement('span');
+          empty.className = 'ops-current-sub';
+          empty.textContent = `Chưa có lượt chờ (${progress}/${target} Hoa hồng/TikTok).`;
+          tpWheelCurrent.appendChild(empty);
+          return;
+        }
+        const sub = document.createElement('span');
+        sub.className = 'ops-current-sub';
+        sub.textContent = `Lượt tiếp theo (${list.length} chờ):`;
+        const title = document.createElement('span');
+        title.className = 'ops-current-title';
+        title.textContent = `#1 ${list[0].donor || 'Viewer'} (${list[0].coins || 50} xu)`;
+        tpWheelCurrent.appendChild(sub);
+        tpWheelCurrent.appendChild(title);
+      }
+
+      setInterval(() => {
+        if (isAuthorized && Array.isArray(songState.queue) && songState.queue.some((s) => s.focusActive)) {
+          renderSongOps();
+        }
+      }, 1000);
+
+      socket.on('song:updateQueue', (payload) => {
+        if (!isAuthorized || !payload) return;
+        songState = payload;
+        renderSongOps();
+      });
+
+      socket.on('wheel:updateQueue', (payload) => {
+        if (!isAuthorized || !payload) return;
+        wheelState = payload;
+        renderWheelOps();
       });
 
       socket.on('teleprompter:enabled', (payload) => {
@@ -920,6 +1159,75 @@
       btnWatchdogToggle.addEventListener('click', () => {
         if (!isAuthorized || !teleprompterEnabled) return;
         socket.emit('toggle_watchdog', { paused: !watchdogState.paused });
+      });
+
+      btnSongNext.addEventListener('click', () => {
+        if (!isAuthorized || !socket.connected) return;
+        socket.emit('song:next', {}, (ack) => {
+          if (ack?.state) {
+            songState = ack.state;
+            renderSongOps();
+          }
+        });
+      });
+
+      btnSongSkip.addEventListener('click', () => {
+        if (!isAuthorized || !socket.connected) return;
+        const firstId = songState.queue?.[0]?.id;
+        socket.emit('song:skip', { queueId: firstId }, (ack) => {
+          if (ack?.state) {
+            songState = ack.state;
+            renderSongOps();
+          }
+        });
+      });
+
+      btnSongEdit.addEventListener('click', () => {
+        const first = songState.queue?.[0];
+        if (!first) return;
+        tpSongEditInput.value = first.songName && !first.focusActive && first.songName !== 'Chưa ghi tên bài'
+          ? first.songName
+          : '';
+        tpSongEditForm.classList.remove('hidden');
+        tpSongEditInput.focus();
+      });
+
+      tpSongEditCancel.addEventListener('click', () => {
+        tpSongEditForm.classList.add('hidden');
+      });
+
+      tpSongEditForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const first = songState.queue?.[0];
+        const nextTitle = tpSongEditInput.value.trim();
+        if (!first || !nextTitle || !isAuthorized || !socket.connected) return;
+        socket.emit('song:edit', { queueId: first.id, songName: nextTitle }, (ack) => {
+          tpSongEditForm.classList.add('hidden');
+          if (ack?.state) {
+            songState = ack.state;
+            renderSongOps();
+          }
+        });
+      });
+
+      btnWheelTrigger.addEventListener('click', () => {
+        if (!isAuthorized || !socket.connected) return;
+        socket.emit('valorant:trigger', {}, (ack) => {
+          if (ack?.state) {
+            wheelState = ack.state;
+            renderWheelOps();
+          }
+        });
+      });
+
+      btnWheelSkip.addEventListener('click', () => {
+        if (!isAuthorized || !socket.connected) return;
+        socket.emit('valorant:skip', {}, (ack) => {
+          if (ack?.state) {
+            wheelState = ack.state;
+            renderWheelOps();
+          }
+        });
       });
 
       btnManualPrompt.addEventListener('click', () => {

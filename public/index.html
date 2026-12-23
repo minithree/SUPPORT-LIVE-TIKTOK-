@@ -185,6 +185,7 @@
         <a href="/teleprompter.html">Teleprompter ĐT</a>
         <a href="/overlay.html">Overlay OBS</a>
         <a href="/valorant-wheel.html">Wheel OBS</a>
+        <a href="/valorant-queue.html">Queue OBS</a>
       </nav>
       <a href="/" class="btn btn-primary">Mở Link Đọc</a>
     </div>
@@ -214,16 +215,17 @@
         <div class="url-box mono">/ (Link Đọc) · /setup (Cấu hình &amp; SFX)</div>
       </div>
       <div>
-        <div class="status-line">2. Điện thoại đặt trên bàn (thêm ?key=TELEPROMPTER_KEY):</div>
-        <div id="url-teleprompter" class="url-box mono">/teleprompter.html?key=YOUR_KEY</div>
+        <div class="status-line">2. Điện thoại đặt trên bàn (vào trực tiếp):</div>
+        <div id="url-teleprompter" class="url-box mono">/teleprompter.html</div>
       </div>
       <div>
         <div class="status-line">3. Browser Source trên OBS / TikTok LIVE Studio:</div>
         <div id="url-overlay" class="url-box mono">/overlay.html</div>
       </div>
       <div>
-        <div class="status-line">4. Vòng quay Pick Agent VALORANT (≥ 50 xu):</div>
+        <div class="status-line">4. Vòng quay &amp; Hàng chờ Pick Agent VALORANT:</div>
         <div id="url-wheel" class="url-box mono">/valorant-wheel</div>
+        <div id="url-wheel-queue" class="url-box mono" style="margin-top: 6px;">/valorant-queue.html</div>
       </div>
       <div class="field-row">
         <a href="/" class="btn btn-primary">Mở Link Đọc</a>
@@ -231,6 +233,7 @@
         <a href="/teleprompter.html" class="btn">Teleprompter</a>
         <a href="/overlay.html" class="btn">Overlay</a>
         <a href="/valorant-wheel.html" class="btn">Wheel OBS</a>
+        <a href="/valorant-queue.html" class="btn">Queue OBS</a>
       </div>
     </section>
   </main>
@@ -238,9 +241,10 @@
   <script>
     (function () {
       const origin = window.location.origin;
-      document.getElementById('url-teleprompter').textContent = `${origin}/teleprompter.html?key=YOUR_KEY`;
+      document.getElementById('url-teleprompter').textContent = `${origin}/teleprompter.html`;
       document.getElementById('url-overlay').textContent = `${origin}/overlay.html`;
       document.getElementById('url-wheel').textContent = `${origin}/valorant-wheel`;
+      document.getElementById('url-wheel-queue').textContent = `${origin}/valorant-queue.html`;
 
       const statusText = document.getElementById('status-text');
       const feedbackEl = document.getElementById('test-feedback');

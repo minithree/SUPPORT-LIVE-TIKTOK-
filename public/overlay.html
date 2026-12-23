@@ -3,23 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OBS Overlay · TikTok LIVE</title>
-  <meta name="description" content="Overlay nền trong suốt cho OBS / TikTok LIVE Studio với hàng đợi ưu tiên Gift và TTS tiếng Việt." />
+  <title>Bảng Giá Hát Noel &amp; Overlay · TikTok LIVE</title>
+  <meta name="description" content="Overlay nền trong suốt phong cách Giáng sinh cho OBS / TikTok LIVE Studio với Bảng giá hát, Hàng chờ Focus 90s và TTS tiếng Việt." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --card-bg: rgba(9, 13, 22, 0.90);
-      --border-default: rgba(148, 163, 184, 0.28);
-      --border-gift: rgba(250, 204, 21, 0.65);
-      --border-donate: rgba(52, 211, 153, 0.65);
-      --text-primary: #f8fafc;
+      --card-bg: rgba(15, 23, 42, 0.80);
+      --card-border: rgba(255, 255, 255, 0.18);
+      --xmas-red: #dc2626;
+      --xmas-burgundy: #b91c1c;
+      --xmas-pine: #15803d;
+      --xmas-gold: #facc15;
+      --xmas-snow: #f8fafc;
       --text-secondary: #cbd5e1;
-      --accent-gift: #fde047;
+      --text-muted: #94a3b8;
       --accent-donate: #34d399;
       --accent-chat: #7dd3fc;
       --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -33,111 +36,368 @@
       background-color: transparent !important;
       overflow: hidden;
       font-family: var(--font-sans);
-      color: var(--text-primary);
+      color: var(--xmas-snow);
       -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
 
     .stage {
       width: 100%;
       height: 100%;
-      padding: 24px;
+      padding: 20px;
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
       align-items: flex-start;
+      gap: 12px;
       pointer-events: none;
     }
 
-    .stage.is-top {
-      justify-content: flex-start;
+    .stage.is-top { justify-content: flex-start; }
+    .stage.is-right { align-items: flex-end; }
+
+    /* Noel Glassmorphism Card */
+    .xmas-card {
+      background: var(--card-bg);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid var(--card-border);
+      border-radius: 14px;
+      padding-top: 4px;
+      color: var(--xmas-snow);
+      position: relative;
+      overflow: hidden;
+      background-clip: padding-box;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
     }
 
-    .alert-card {
-      max-width: 560px;
-      min-width: 280px;
-      padding: 16px 20px;
-      border-radius: 14px;
-      background-color: var(--card-bg);
-      border: 1px solid var(--border-default);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    /* Viền kẹo gậy đỏ - trắng ở cạnh trên */
+    .xmas-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #dc2626,
+        #dc2626 10px,
+        #f8fafc 10px,
+        #f8fafc 20px
+      );
+      z-index: 2;
+    }
+
+    /* Light CSS snowfall inside card (16 low-cost dots) */
+    .snow-layer {
+      position: absolute;
+      inset: 4px 0 0 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    .snowflake {
+      position: absolute;
+      top: -8px;
+      width: 3px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(248, 250, 252, 0.55);
+      animation: snowFall linear infinite;
+    }
+
+    @keyframes snowFall {
+      0% { transform: translateY(-6px) translateX(0); opacity: 0; }
+      15% { opacity: 0.7; }
+      85% { opacity: 0.65; }
+      100% { transform: translateY(340px) translateX(10px); opacity: 0; }
+    }
+
+    /* Song Price Board & Queue Widget */
+    .song-widget {
+      width: 372px;
+      max-width: calc(100vw - 40px);
+    }
+
+    .song-inner {
+      position: relative;
+      z-index: 1;
+      padding: 13px 15px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .song-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .song-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .santa-hat-svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .song-title {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      color: var(--xmas-snow);
+      white-space: nowrap;
+    }
+
+    .queue-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background-color: var(--xmas-burgundy);
+      border: 1px solid rgba(254, 202, 202, 0.35);
+      color: #ffffff;
+      font-size: 0.76rem;
+      font-weight: 800;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .queue-badge.is-paused {
+      background-color: rgba(71, 85, 105, 0.75);
+      border-color: rgba(148, 163, 184, 0.35);
+      color: #e2e8f0;
+    }
+
+    /* Price List */
+    .price-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .price-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.80rem;
+      line-height: 1.3;
+    }
+
+    .price-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      font-weight: 600;
+      color: var(--xmas-snow);
+    }
+
+    .price-coin {
+      color: var(--xmas-gold);
+      font-weight: 700;
+      font-size: 0.75rem;
+      white-space: nowrap;
+    }
+
+    .price-reward {
+      color: var(--text-secondary);
+      font-size: 0.75rem;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    /* Song Queue Rows */
+    .queue-section-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .queue-list {
       display: flex;
       flex-direction: column;
       gap: 6px;
+    }
+
+    .queue-empty {
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px dashed rgba(255, 255, 255, 0.18);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .queue-row {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 200ms ease, box-shadow 200ms ease;
+    }
+
+    /* Focus gold pulse */
+    .focus-pulse {
+      border: 1.5px solid var(--xmas-gold) !important;
+      animation: goldGlow 1.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes goldGlow {
+      from { box-shadow: 0 0 6px rgba(250, 204, 21, 0.3); }
+      to   { box-shadow: 0 0 16px rgba(250, 204, 21, 0.85); }
+    }
+
+    .queue-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+    }
+
+    .queue-user {
+      font-weight: 700;
+      color: var(--xmas-snow);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .queue-tier {
+      font-size: 0.70rem;
+      font-weight: 700;
+      color: #fde68a;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .queue-song {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #e2e8f0;
+      word-break: break-word;
+    }
+
+    .queue-row.focus-pulse .queue-song {
+      color: var(--xmas-gold);
+    }
+
+    .queue-focus-tag {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.69rem;
+      color: #fef08a;
+      margin-top: 1px;
+    }
+
+    .queue-song.is-missing {
+      color: #fca5a5;
+      font-style: italic;
+    }
+
+    /* Transient TTS Alert Card */
+    .alert-card {
+      max-width: 440px;
+      min-width: 260px;
       opacity: 0;
-      transform: translateY(12px);
-      transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      visibility: hidden;
+      transform: translateY(10px);
+      transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1), visibility 180ms ease;
     }
 
     .alert-card.is-visible {
       opacity: 1;
+      visibility: visible;
       transform: translateY(0);
     }
 
     .alert-card.type-gift {
-      border-color: var(--border-gift);
+      border-color: rgba(250, 204, 21, 0.65);
     }
 
     .alert-card.type-donate {
-      border-color: var(--border-donate);
+      border-color: rgba(52, 211, 153, 0.65);
+    }
+
+    .alert-inner {
+      padding: 11px 15px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .alert-meta {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 0.78rem;
-      font-weight: 700;
+      gap: 7px;
+      font-size: 0.72rem;
+      font-weight: 800;
       letter-spacing: 0.04em;
     }
 
-    .alert-kind {
-      color: var(--accent-chat);
-    }
+    .alert-kind { color: var(--accent-chat); }
+    .alert-card.type-gift .alert-kind { color: var(--xmas-gold); }
+    .alert-card.type-donate .alert-kind { color: var(--accent-donate); }
 
-    .alert-card.type-gift .alert-kind {
-      color: var(--accent-gift);
-    }
-
-    .alert-card.type-donate .alert-kind {
-      color: var(--accent-donate);
-    }
-
-    .alert-sep {
-      color: #64748b;
-    }
-
-    .alert-user {
-      color: var(--text-secondary);
-      font-weight: 600;
-    }
+    .alert-sep { color: #64748b; }
+    .alert-user { color: var(--text-secondary); font-weight: 600; }
 
     .alert-body {
       margin: 0;
-      font-size: 1.15rem;
-      line-height: 1.4;
+      font-size: 0.96rem;
+      line-height: 1.38;
       font-weight: 600;
-      color: var(--text-primary);
+      color: var(--xmas-snow);
       word-break: break-word;
     }
 
     .audio-unlock-hint {
       position: fixed;
-      top: 16px;
-      right: 16px;
-      padding: 10px 14px;
+      top: 14px;
+      right: 14px;
+      padding: 8px 13px;
       border-radius: 10px;
-      background-color: rgba(9, 13, 22, 0.92);
-      border: 1px solid rgba(250, 204, 21, 0.55);
+      background-color: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid rgba(250, 204, 21, 0.65);
       color: #fde047;
-      font-size: 0.85rem;
-      font-weight: 600;
+      font-size: 0.80rem;
+      font-weight: 700;
       cursor: pointer;
       pointer-events: auto;
+      z-index: 20;
     }
 
     .hidden { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
+      .snowflake, .focus-pulse { animation: none !important; }
       .alert-card { transition: none; }
     }
   </style>
@@ -148,14 +408,59 @@
   </button>
 
   <main id="overlay-stage" class="stage">
-    <article id="alert-card" class="alert-card" aria-live="polite" aria-atomic="true">
-      <div class="alert-meta">
-        <span id="alert-kind" class="alert-kind">BÌNH LUẬN</span>
-        <span class="alert-sep" aria-hidden="true">·</span>
-        <span id="alert-user" class="alert-user">Khán giả</span>
+    <!-- Transient Alert Toast -->
+    <article id="alert-card" class="xmas-card alert-card" aria-live="polite" aria-atomic="true">
+      <div class="alert-inner">
+        <div class="alert-meta">
+          <span id="alert-kind" class="alert-kind">BÌNH LUẬN</span>
+          <span class="alert-sep" aria-hidden="true">·</span>
+          <span id="alert-user" class="alert-user">Khán giả</span>
+        </div>
+        <p id="alert-body" class="alert-body"></p>
       </div>
-      <p id="alert-body" class="alert-body"></p>
     </article>
+
+    <!-- Noel Song Price Board & Focus Queue -->
+    <section id="song-board" class="xmas-card song-widget" aria-label="Bảng Giá Hát Noel và Hàng Chờ">
+      <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+      <div class="song-inner">
+        <header class="song-header">
+          <div class="song-title-wrap">
+            <svg class="santa-hat-svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <path d="M5 21C7 10 15 5 24 8C26 9 27 11 27 13C24 11 20 12 18 16L17 21H5Z" fill="#dc2626"/>
+              <circle cx="27" cy="14" r="3" fill="#f8fafc"/>
+              <rect x="4" y="20" width="20" height="5" rx="2.5" fill="#f8fafc"/>
+            </svg>
+            <h1 class="song-title">Bảng Giá Hát Noel</h1>
+          </div>
+          <span id="song-queue-badge" class="queue-badge mono">0/3</span>
+        </header>
+
+        <div id="price-list" class="price-list">
+          <div class="price-row">
+            <span class="price-left"><span>🧢</span> Mũ lưỡi trai <span class="price-coin mono">99 Xu</span></span>
+            <span class="price-reward">1 đoạn VN</span>
+          </div>
+          <div class="price-row">
+            <span class="price-left"><span>🍣</span> Sushi ca hát <span class="price-coin mono">299 Xu</span></span>
+            <span class="price-reward">1 bài VN / 1 đoạn ngoại</span>
+          </div>
+          <div class="price-row">
+            <span class="price-left"><span>🐉</span> Vương miện rồng <span class="price-coin mono">500 Xu</span></span>
+            <span class="price-reward">Cả bài ngoại VIP</span>
+          </div>
+        </div>
+
+        <div class="queue-section-label">
+          <span>Hàng chờ hát</span>
+          <span id="song-status-label" style="text-transform: none; letter-spacing: 0.01em;">Sẵn sàng</span>
+        </div>
+
+        <div id="song-queue-list" class="queue-list" aria-live="polite">
+          <div class="queue-empty">Tặng đúng quà hát rồi comment tên bài trong 90s 🎶</div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
@@ -169,10 +474,121 @@
       const bodyEl = document.getElementById('alert-body');
       const unlockBtn = document.getElementById('btn-audio-unlock');
 
-      if (params.get('pos') === 'top') {
-        stage.classList.add('is-top');
+      const songBoard = document.getElementById('song-board');
+      const songBadge = document.getElementById('song-queue-badge');
+      const songStatusLabel = document.getElementById('song-status-label');
+      const songQueueList = document.getElementById('song-queue-list');
+      const snowLayer = document.getElementById('snow-layer');
+
+      if (params.get('pos') === 'top') stage.classList.add('is-top');
+      if (params.get('align') === 'right') stage.classList.add('is-right');
+      if (params.get('view') === 'alerts') songBoard.classList.add('hidden');
+      if (params.get('view') === 'songs') card.classList.add('hidden');
+
+      // Lightweight CSS-only snow (16 dots)
+      for (let i = 0; i < 16; i += 1) {
+        const flake = document.createElement('span');
+        flake.className = 'snowflake';
+        flake.style.left = `${(i * 6.5 + 3) % 98}%`;
+        flake.style.animationDuration = `${6 + (i % 5) * 1.6}s`;
+        flake.style.animationDelay = `${-(i * 0.7)}s`;
+        flake.style.opacity = `${0.35 + (i % 3) * 0.18}`;
+        const size = 2 + (i % 2);
+        flake.style.width = `${size}px`;
+        flake.style.height = `${size}px`;
+        snowLayer.appendChild(flake);
       }
 
+      let songState = {
+        enabled: true,
+        maxQueue: 3,
+        count: 0,
+        queue: [],
+      };
+
+      function renderSongQueue() {
+        const list = Array.isArray(songState.queue) ? songState.queue : [];
+        const maxQ = Number(songState.maxQueue) || 3;
+        songBadge.textContent = `${list.length}/${maxQ}`;
+        songBadge.classList.toggle('is-paused', !songState.enabled);
+
+        if (!songState.enabled) {
+          songStatusLabel.textContent = 'Tạm đóng';
+        } else if (list.some((s) => s.focusActive)) {
+          songStatusLabel.textContent = 'Đang Focus 90s';
+        } else if (list.length >= maxQ) {
+          songStatusLabel.textContent = 'Đã đầy';
+        } else {
+          songStatusLabel.textContent = 'Sẵn sàng';
+        }
+
+        songQueueList.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'queue-empty';
+          empty.textContent = songState.enabled
+            ? 'Tặng đúng quà hát rồi comment tên bài trong 90s 🎶'
+            : 'Hàng chờ hát hiện đang tạm đóng.';
+          songQueueList.appendChild(empty);
+          return;
+        }
+
+        const now = Date.now();
+        list.forEach((slot, idx) => {
+          const row = document.createElement('div');
+          row.className = 'queue-row';
+          const isFocused = Boolean(slot.focusActive && slot.expireAt && slot.expireAt > now);
+          if (isFocused) row.classList.add('focus-pulse');
+
+          const top = document.createElement('div');
+          top.className = 'queue-row-top';
+
+          const userSpan = document.createElement('span');
+          userSpan.className = 'queue-user';
+          userSpan.textContent = `#${idx + 1} ${slot.giftIcon || '🎤'} ${slot.user || 'Khán giả'}`;
+
+          const tierSpan = document.createElement('span');
+          tierSpan.className = 'queue-tier';
+          tierSpan.textContent = slot.tierLabel || slot.giftName || '';
+
+          top.appendChild(userSpan);
+          top.appendChild(tierSpan);
+
+          const songSpan = document.createElement('div');
+          songSpan.className = 'queue-song';
+          songSpan.textContent = slot.songName || 'Đang chờ ghi tên bài...';
+          if (slot.focusExpired || slot.songName === 'Chưa ghi tên bài') {
+            songSpan.classList.add('is-missing');
+          }
+
+          row.appendChild(top);
+          row.appendChild(songSpan);
+
+          if (isFocused) {
+            const leftSec = Math.max(1, Math.ceil((slot.expireAt - now) / 1000));
+            const tag = document.createElement('div');
+            tag.className = 'queue-focus-tag mono';
+            const leftMsg = document.createElement('span');
+            leftMsg.textContent = '✨ Hãy comment tên bài hát!';
+            const countdown = document.createElement('span');
+            countdown.textContent = `${leftSec}s`;
+            tag.appendChild(leftMsg);
+            tag.appendChild(countdown);
+            row.appendChild(tag);
+          }
+
+          songQueueList.appendChild(row);
+        });
+      }
+
+      // Tick countdown every 1s only when at least one focused slot is active
+      setInterval(() => {
+        if (Array.isArray(songState.queue) && songState.queue.some((s) => s.focusActive)) {
+          renderSongQueue();
+        }
+      }, 1000);
+
+      // TTS Alert Queue (existing priority behavior)
       const queue = [];
       let seqCounter = 0;
       let isPlaying = false;
@@ -238,7 +654,7 @@
             });
             return true;
           } catch {
-            // Fall through to HTMLAudioElement
+            // fallback
           }
         }
 
@@ -288,15 +704,9 @@
       function showAlertCard(item) {
         card.classList.remove('type-gift', 'type-donate', 'type-chat');
         card.classList.add(`type-${item.type}`);
-
-        if (item.type === 'gift') {
-          kindEl.textContent = 'QUÀ TẶNG';
-        } else if (item.type === 'donate') {
-          kindEl.textContent = 'DONATE';
-        } else {
-          kindEl.textContent = 'BÌNH LUẬN';
-        }
-
+        if (item.type === 'gift') kindEl.textContent = 'QUÀ TẶNG';
+        else if (item.type === 'donate') kindEl.textContent = 'DONATE';
+        else kindEl.textContent = 'BÌNH LUẬN';
         userEl.textContent = item.user || 'Khán giả';
         bodyEl.textContent = item.text || '';
         card.classList.add('is-visible');
@@ -309,28 +719,23 @@
       async function drainQueue() {
         if (isPlaying) return;
         isPlaying = true;
-
         try {
           while (queue.length > 0) {
             const item = queue.shift();
             if (!item) continue;
-
             showAlertCard(item);
             const startedAt = Date.now();
             const parts = Array.isArray(item.audioParts) ? item.audioParts.filter(Boolean) : [];
             let played = false;
-
             if (parts.length > 0) {
               for (const part of parts) {
                 const ok = await playAudioPart(part, item.audioMime || 'audio/mpeg', item.ttsSpeed || 1);
                 if (ok) played = true;
               }
             }
-
             if (!played) {
               await speakWithBrowserFallback(item.text, item.ttsSpeed || 1);
             }
-
             const elapsed = Date.now() - startedAt;
             const minDisplayMs = item.type === 'gift' || item.type === 'donate' ? 3500 : 2500;
             const tailPause = Math.max(800, minDisplayMs - elapsed);
@@ -345,11 +750,21 @@
 
       unlockBtn.addEventListener('click', () => {
         const ctx = getAudioContext();
-        if (ctx && ctx.state === 'suspended') {
-          ctx.resume().catch(() => {});
-        }
+        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
         unlockBtn.classList.add('hidden');
       });
+
+      renderSongQueue();
+
+      fetch('/song/state')
+        .then((r) => r.json())
+        .then((data) => {
+          if (data && data.ok) {
+            songState = data;
+            renderSongQueue();
+          }
+        })
+        .catch(() => {});
 
       const socket = window.io({
         auth: { role: 'overlay' },
@@ -360,6 +775,13 @@
 
       socket.on('overlay_alert', (payload) => {
         enqueueAlert(payload);
+      });
+
+      socket.on('song:updateQueue', (payload) => {
+        if (payload && typeof payload === 'object') {
+          songState = payload;
+          renderSongQueue();
+        }
       });
     })();
   </script>

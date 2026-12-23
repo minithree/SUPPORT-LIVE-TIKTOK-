@@ -7,14 +7,13 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server as SocketIOServer } from 'socket.io';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
-import { verifyWebhookRequest, maskSecret } from './lib/auth.js';
+import { maskSecret } from './lib/auth.js';
 import {
   SilenceWatchdog,
   canTriggerTeleprompterAi,
   isOverlayMessageValid,
   pushRecentChat,
   shouldArmTeleprompterWatchdog,
-  verifyTeleprompterKey,
 } from './lib/teleprompter.js';
 import {
   DEFAULT_GAME_TOPIC,
@@ -63,6 +62,15 @@ import {
   normalizeAgentNames,
   normalizeAgentRoles,
 } from './lib/valorantWheel.js';
+import {
+  MAX_SONG_QUEUE,
+  SONG_FOCUS_TIMEOUT_MS,
+  ZYPAGE_MIN_SONG_VND,
+  SongQueueManager,
+  isWheelProgressGift,
+} from './lib/songQueue.js';
+import { createSongQueueRouter } from './routes/songQueue.js';
+import { createValorantWheelRouter } from './routes/valorantWheel.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -116,6 +124,9 @@ const DEFAULT_GIFTS = {
     Panda: 'Gấu trúc',
     Confetti: 'Pháo giấy',
     Weights: 'Tạ tay',
+    Cap: 'Mũ lưỡi trai',
+    'Singing Sushi': 'Sushi ca hát',
+    'Dragon Crown': 'Vương miện rồng',
   },
 };
 
@@ -364,6 +375,12 @@ const memberTracker = new MemberStayTracker({
 });
 let memberSweepTimer = null;
 let liveReminderTimer = null;
+const songManager = new SongQueueManager({
+  enabled: true,
+  maxQueue: MAX_SONG_QUEUE,
+  focusTimeoutMs: SONG_FOCUS_TIMEOUT_MS,
+});
+let songFocusSweepTimer = null;
 
 function countAuthedTeleprompters() {
   return io.sockets.adapter.rooms.get('teleprompter_authed')?.size || 0;
@@ -375,6 +392,63 @@ function countOverlayClients() {
 
 function countValorantWheelClients() {
   return io.sockets.adapter.rooms.get('valorant_wheel_clients')?.size || 0;
+}
+
+function countValorantQueueClients() {
+  return io.sockets.adapter.rooms.get('valorant_queue_clients')?.size || 0;
+}
+
+function emitSongQueueUpdate() {
+  const snapshot = songManager.getState();
+  io.emit('song:updateQueue', snapshot);
+  broadcastStatus();
+  if (songManager.activeSingers.size > 0) {
+    ensureSongFocusSweepTimer();
+  } else {
+    stopSongFocusSweepTimer();
+  }
+}
+
+function stopSongFocusSweepTimer() {
+  if (songFocusSweepTimer) {
+    clearInterval(songFocusSweepTimer);
+    songFocusSweepTimer = null;
+  }
+}
+
+function ensureSongFocusSweepTimer() {
+  if (songFocusSweepTimer) return;
+  songFocusSweepTimer = setInterval(() => {
+    const expired = songManager.pruneExpiredFocus();
+    if (expired.changed) {
+      for (const slot of expired.expiredSlots) {
+        pushLog({
+          type: 'system',
+          label: 'SONG FOCUS',
+          user: slot.user,
+          text: `Hết 90s chưa nhận tên bài của ${slot.user} — giữ slot "${slot.songName}".`,
+        });
+      }
+      emitSongQueueUpdate();
+    } else if (songManager.activeSingers.size === 0) {
+      stopSongFocusSweepTimer();
+    }
+  }, 1000);
+}
+
+function speakSystemEvent(text, type = 'gift', user = 'Hệ thống') {
+  const clean = sanitizeForSpeech(text, 220);
+  if (!clean) return;
+  if (activeConfig.enabledEvents.gift || activeConfig.enabledEvents.donate) {
+    enqueueLiveSpeech({ type, user, text: clean });
+  }
+  enqueueOverlayAlert({
+    type,
+    user,
+    rawText: clean,
+    spokenText: clean,
+    meta: { systemNotice: true },
+  });
 }
 
 function syncWheelConfigToManager() {
@@ -396,7 +470,57 @@ function getValorantWheelState(overrides = {}) {
 function emitValorantWheelState() {
   const snapshot = getValorantWheelState();
   io.to('valorant_wheel_clients').emit('valorant_wheel:state', snapshot);
+  io.emit('wheel:updateQueue', {
+    enabled: snapshot.enabled,
+    progress: snapshot.progress,
+    target: snapshot.target,
+    wheelQueue: snapshot.wheelQueue,
+    queue: snapshot.queue,
+    queueLength: snapshot.queueLength,
+    currentSpin: snapshot.currentSpin,
+    lastResult: snapshot.lastResult,
+  });
   broadcastStatus();
+}
+
+function handleValorantRoseProgress({ donor, giftName, count = 1, source = 'tiktok_gift', force = false }) {
+  const res = wheelManager.addRoseProgress({ donor, giftName, count, source, force });
+  if (!res.ok) return res;
+
+  if (res.addedSpins > 0) {
+    for (const job of res.jobs) {
+      pushLog({
+        type: 'system',
+        label: 'VALO WHEEL',
+        user: job.donor,
+        text: `Đủ ${res.target} quà (${giftName})! Đã thêm lượt quay Agent ván sau.`,
+      });
+      io.to('valorant_wheel_clients').emit('valorant_wheel:queued', {
+        job,
+        queue: wheelManager.queue,
+        queueLength: res.queueLength,
+      });
+    }
+    const ttsMsg = res.addedSpins > 1
+      ? `Đủ ${res.target} quà rồi! Đã thêm ${res.addedSpins} lượt quay Agent vào hàng chờ!`
+      : `Đủ ${res.target} quà rồi! Đã thêm 1 lượt quay Agent vào hàng chờ!`;
+    speakSystemEvent(ttsMsg, 'gift', donor || 'Khán giả');
+  }
+  emitValorantWheelState();
+  return res;
+}
+
+function handleValorantWheelSkip() {
+  const res = wheelManager.skipNext();
+  if (!res.ok) return res;
+  pushLog({
+    type: 'system',
+    label: 'VALO WHEEL',
+    user: res.skipped?.donor || 'Hệ thống',
+    text: `Đã bỏ qua lượt quay Agent của ${res.skipped?.donor || 'Viewer'}.`,
+  });
+  emitValorantWheelState();
+  return res;
 }
 
 function handleValorantWheelTrigger(payload = {}) {
@@ -495,8 +619,9 @@ function getSseSnapshot() {
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     valorantWheel: getValorantWheelState(),
+    songQueue: songManager.getState(),
     memberGreeting: memberTracker.getStats(),
-    webhookConfigured: Boolean(String(process.env.WEBHOOK_SECRET || '').trim()),
+    webhookConfigured: false,
     soundEffects: soundEffects.map(toPublicSoundEffect),
     sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
     logs: eventLogs.slice(0, 120),
@@ -738,7 +863,7 @@ function formatVndForSpeech(amountRaw) {
   return `${Math.round(num).toLocaleString('vi-VN')} đồng`;
 }
 
-function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount, diamondCount = 0 }) {
+function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftName, repeatCount, diamondCount = 0 }) {
   const viGiftName = translateGiftName(giftId, giftName);
   const countPhrase = repeatCount > 1 ? `${repeatCount} ${viGiftName}` : viGiftName;
   const spokenText = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
@@ -758,8 +883,65 @@ function dispatchGiftAlert({ nickname, giftId, giftName, repeatCount, diamondCou
     meta: { giftId, giftName: viGiftName, repeatCount, diamondCount },
   });
 
+  // [LUỒNG A] Strict Match 3 singing gifts -> lock sender Focus for 90s
+  const songReq = songManager.registerGiftRequest({
+    userId,
+    uniqueId,
+    user: nickname,
+    giftName: viGiftName || giftName,
+    repeatCount,
+    diamondCount,
+  });
+  // Retry matching raw English name if translated name didn't hit
+  const songRes = songReq.matched
+    ? songReq
+    : songManager.registerGiftRequest({
+        userId,
+        uniqueId,
+        user: nickname,
+        giftName,
+        repeatCount,
+        diamondCount,
+      });
+
+  if (songRes.matched) {
+    if (songRes.ok) {
+      pushLog({
+        type: 'system',
+        label: 'SONG FOCUS',
+        user: nickname,
+        text: `Đã nhận ${songRes.slot.giftName} — khóa Focus 90s chờ ${nickname} comment tên bài hát.`,
+      });
+      speakSystemEvent(songRes.ttsText, 'gift', nickname);
+      emitSongQueueUpdate();
+    } else if (songRes.reason === 'queue_full') {
+      pushLog({
+        type: 'system',
+        label: 'SONG QUEUE',
+        user: nickname,
+        text: `Hàng chờ hát đã đầy (${songRes.maxQueue}/${songRes.maxQueue}).`,
+      });
+    }
+    return;
+  }
+
+  // [LUỒNG B] Strict Match Rose / TikTok -> accumulate progress += repeatCount toward 50
+  const isWheelGift = isWheelProgressGift(giftName) || isWheelProgressGift(viGiftName);
+  if (isWheelGift) {
+    if (activeConfig.valorantWheelEnabled) {
+      handleValorantRoseProgress({
+        donor: nickname,
+        giftName: viGiftName || giftName,
+        count: Math.max(1, Number(repeatCount) || 1),
+        source: 'tiktok_gift',
+      });
+    }
+    return;
+  }
+
+  // Fallback compatibility for other gifts >= 50 coins
   const totalCoins = Math.max(0, Number(diamondCount) || 0) * Math.max(1, Number(repeatCount) || 1);
-  if (activeConfig.valorantWheelEnabled && totalCoins > 0) {
+  if (activeConfig.valorantWheelEnabled && totalCoins >= 50) {
     handleValorantWheelTrigger({
       donor: nickname,
       giftName: countPhrase,
@@ -1128,6 +1310,30 @@ async function connectTikTok(rawUsername) {
     memberTracker.recordPresence({ key: memberKey, name: displayUser, suppressGreeting: true });
     recordTeleprompterChat({ user: displayUser, text: rawComment });
 
+    // [LUỒNG A - Bước 3] Capture chat comment from focused sender within 90s
+    const focusCapture = songManager.captureChatComment({
+      userId,
+      uniqueId,
+      user: displayUser,
+      comment: rawComment,
+    });
+    if (focusCapture.matched) {
+      stats.chat += 1;
+      pushLog({
+        type: 'system',
+        label: 'SONG LOCK',
+        user: displayUser,
+        text: focusCapture.ttsText,
+      });
+      speakSystemEvent(focusCapture.ttsText, 'gift', displayUser);
+      emitSongQueueUpdate();
+      broadcastStatus();
+      return;
+    }
+    if (focusCapture.expiredChanged) {
+      emitSongQueueUpdate();
+    }
+
     const filtered = filterChatText(rawComment, activeConfig.bannedWords, activeConfig.chatFilterMode);
     if (!filtered.allowed) {
       stats.filtered += 1;
@@ -1179,7 +1385,7 @@ async function connectTikTok(rawUsername) {
       if (existing) clearTimeout(existing.timer);
       const timer = setTimeout(() => {
         pendingGiftCombos.delete(comboKey);
-        dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount, diamondCount });
+        dispatchGiftAlert({ nickname: displayUser, userId, uniqueId, giftId, giftName, repeatCount, diamondCount });
       }, 12000);
       pendingGiftCombos.set(comboKey, { timer, repeatCount, diamondCount });
       return;
@@ -1191,7 +1397,7 @@ async function connectTikTok(rawUsername) {
       pendingGiftCombos.delete(comboKey);
     }
 
-    dispatchGiftAlert({ nickname: displayUser, giftId, giftName, repeatCount, diamondCount });
+    dispatchGiftAlert({ nickname: displayUser, userId, uniqueId, giftId, giftName, repeatCount, diamondCount });
   });
 
   conn.on(WebcastEvent.FOLLOW, (data) => {
@@ -1274,9 +1480,37 @@ io.on('connection', (socket) => {
       tiktokUsername: state.tiktokUsername,
       viewerCount: state.viewerCount,
     });
+    socket.emit('song:updateQueue', songManager.getState());
+    const wheelSnap = getValorantWheelState();
+    socket.emit('wheel:updateQueue', {
+      enabled: wheelSnap.enabled,
+      progress: wheelSnap.progress,
+      target: wheelSnap.target,
+      wheelQueue: wheelSnap.wheelQueue,
+      queue: wheelSnap.queue,
+      queueLength: wheelSnap.queueLength,
+      currentSpin: wheelSnap.currentSpin,
+      lastResult: wheelSnap.lastResult,
+    });
     if (overlaySpeechQueue.size() > 0) {
       void processOverlayQueue();
     }
+    return;
+  }
+
+  if (role === 'valorant-queue') {
+    socket.join('valorant_queue_clients');
+    const wheelSnap = getValorantWheelState();
+    socket.emit('wheel:updateQueue', {
+      enabled: wheelSnap.enabled,
+      progress: wheelSnap.progress,
+      target: wheelSnap.target,
+      wheelQueue: wheelSnap.wheelQueue,
+      queue: wheelSnap.queue,
+      queueLength: wheelSnap.queueLength,
+      currentSpin: wheelSnap.currentSpin,
+      lastResult: wheelSnap.lastResult,
+    });
     return;
   }
 
@@ -1297,24 +1531,11 @@ io.on('connection', (socket) => {
     return;
   }
 
-  const providedKey = socket.handshake.auth?.key ?? socket.handshake.query?.key ?? '';
-  const authResult = verifyTeleprompterKey(providedKey, process.env.TELEPROMPTER_KEY);
-
-  if (!authResult.authorized) {
-    socket.data.teleprompterAuthorized = false;
-    socket.emit('teleprompter:auth', {
-      authorized: false,
-      reason: authResult.reason,
-      message: authResult.message,
-    });
-    return;
-  }
-
   socket.data.teleprompterAuthorized = true;
   socket.join('teleprompter_authed');
   socket.emit('teleprompter:auth', {
     authorized: true,
-    reason: 'ok',
+    reason: 'open',
   });
 
   if (activeConfig.teleprompterEnabled && !silenceWatchdog.paused && !silenceWatchdog.armed) {
@@ -1334,21 +1555,23 @@ io.on('connection', (socket) => {
     tiktokUsername: state.tiktokUsername,
     viewerCount: state.viewerCount,
     watchdog: silenceWatchdog.getSnapshot(),
+    songQueue: songManager.getState(),
+    wheelState: (() => {
+      const snap = getValorantWheelState();
+      return {
+        enabled: snap.enabled,
+        progress: snap.progress,
+        target: snap.target,
+        wheelQueue: snap.wheelQueue,
+        queueLength: snap.queueLength,
+        currentSpin: snap.currentSpin,
+        lastResult: snap.lastResult,
+      };
+    })(),
   });
   broadcastWatchdogStatus();
 
   socket.on('manual_prompt', async (payload = {}, ack) => {
-    if (!socket.data.teleprompterAuthorized) {
-      const errMsg = 'Truy cập bị từ chối: thiếu hoặc sai TELEPROMPTER_KEY.';
-      socket.emit('teleprompter:auth', {
-        authorized: false,
-        reason: 'unauthorized',
-        message: errMsg,
-      });
-      if (typeof ack === 'function') ack({ ok: false, error: errMsg });
-      return;
-    }
-
     if (typeof payload?.gameTopic === 'string' && payload.gameTopic.trim()) {
       currentGameTopic = payload.gameTopic.trim().slice(0, 60);
       io.to('teleprompter_authed').emit('teleprompter:topic', { gameTopic: currentGameTopic });
@@ -1364,10 +1587,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('set_teleprompter_enabled', (payload = {}, ack) => {
-    if (!socket.data.teleprompterAuthorized) {
-      if (typeof ack === 'function') ack({ ok: false, error: 'Chưa xác thực TELEPROMPTER_KEY.' });
-      return;
-    }
     const prevEnabled = Boolean(activeConfig.teleprompterEnabled);
     const nextEnabled = typeof payload?.enabled === 'boolean' ? payload.enabled : !prevEnabled;
     activeConfig = saveConfigStore({
@@ -1382,7 +1601,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('set_topic', (payload = {}) => {
-    if (!socket.data.teleprompterAuthorized) return;
     if (typeof payload?.gameTopic === 'string' && payload.gameTopic.trim()) {
       currentGameTopic = payload.gameTopic.trim().slice(0, 60);
       io.to('teleprompter_authed').emit('teleprompter:topic', { gameTopic: currentGameTopic });
@@ -1390,7 +1608,6 @@ io.on('connection', (socket) => {
   });
 
   socket.on('toggle_watchdog', (payload = {}) => {
-    if (!socket.data.teleprompterAuthorized) return;
     if (!activeConfig.teleprompterEnabled) {
       silenceWatchdog.setPaused(true);
       broadcastWatchdogStatus();
@@ -1402,6 +1619,44 @@ io.on('connection', (socket) => {
       silenceWatchdog.reset({ arm: true });
     }
     broadcastWatchdogStatus();
+  });
+
+  socket.on('song:next', (_payload, ack) => {
+    const res = songManager.completeNext();
+    if (res.ok) emitSongQueueUpdate();
+    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
+  });
+
+  socket.on('song:skip', (payload = {}, ack) => {
+    const res = songManager.skipSlot(payload?.queueId || undefined);
+    if (res.ok) emitSongQueueUpdate();
+    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
+  });
+
+  socket.on('song:edit', (payload = {}, ack) => {
+    const res = songManager.editSlotSong({ queueId: payload?.queueId, songName: payload?.songName });
+    if (res.ok) {
+      emitSongQueueUpdate();
+      speakSystemEvent(`Đã cập nhật bài hát của ${res.slot.user} thành: ${res.slot.songName}.`, 'gift', res.slot.user);
+    }
+    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
+  });
+
+  socket.on('song:toggle', (payload = {}, ack) => {
+    const nextEnabled = typeof payload?.enabled === 'boolean' ? payload.enabled : !songManager.enabled;
+    songManager.setEnabled(nextEnabled);
+    emitSongQueueUpdate();
+    if (typeof ack === 'function') ack({ ok: true, enabled: songManager.enabled, state: songManager.getState() });
+  });
+
+  socket.on('valorant:trigger', (payload = {}, ack) => {
+    const res = handleValorantWheelSpinNext(payload || {});
+    if (typeof ack === 'function') ack({ ...res, state: getValorantWheelState() });
+  });
+
+  socket.on('valorant:skip', (_payload, ack) => {
+    const res = handleValorantWheelSkip();
+    if (typeof ack === 'function') ack({ ...res, state: getValorantWheelState() });
   });
 
   socket.on('disconnect', () => {
@@ -1497,7 +1752,10 @@ app.get('/api/health', (_req, res) => {
     overlayClients: countOverlayClients(),
     valorantWheelEnabled: Boolean(activeConfig.valorantWheelEnabled),
     valorantWheelQueueLength: wheelManager.queue.length,
+    valorantWheelProgress: wheelManager.progress,
     valorantWheelClients: countValorantWheelClients(),
+    valorantQueueClients: countValorantQueueClients(),
+    songQueue: songManager.getState(),
     memberGreeting: memberTracker.getStats(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
@@ -1538,6 +1796,25 @@ app.get('/api/events', (req, res) => {
 app.get('/api/config', (_req, res) => {
   res.json({ ok: true, config: toPublicConfig() });
 });
+
+app.use('/song', createSongQueueRouter({
+  songManager,
+  onQueueChanged: () => emitSongQueueUpdate(),
+  onAnnounce: (text, type, user) => speakSystemEvent(text, type, user),
+}));
+
+app.use('/valorant', createValorantWheelRouter({
+  getState: () => getValorantWheelState(),
+  setEnabled: (enabled) => {
+    activeConfig = saveConfigStore({ ...activeConfig, valorantWheelEnabled: Boolean(enabled) });
+    syncWheelConfigToManager();
+    emitValorantWheelState();
+    return getValorantWheelState();
+  },
+  triggerSpin: (overrides) => handleValorantWheelSpinNext(overrides),
+  skipNext: () => handleValorantWheelSkip(),
+  addProgress: (payload) => handleValorantRoseProgress(payload),
+}));
 
 app.post('/api/config', (req, res) => {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -1772,17 +2049,6 @@ app.post('/api/clear-queue', (_req, res) => {
 });
 
 app.post('/webhook/donate', (req, res) => {
-  const provided =
-    req.get('x-webhook-secret') ||
-    (req.get('authorization') || '').replace(/^Bearer\s+/i, '') ||
-    req.body?.secret ||
-    '';
-
-  if (!verifyWebhookRequest(provided, process.env.WEBHOOK_SECRET)) {
-    res.status(401).json({ error: 'Sai hoặc thiếu WEBHOOK_SECRET.' });
-    return;
-  }
-
   const donor = req.body?.donor ?? req.body?.name ?? req.body?.user ?? 'Mạnh thường quân';
   const amount = req.body?.amount ?? req.body?.value ?? 0;
   const coins = req.body?.coins ?? req.body?.diamonds ?? 0;
@@ -1790,6 +2056,42 @@ app.post('/webhook/donate', (req, res) => {
 
   dispatchDonateAlert({ donor, amount, message, coins });
   res.json({ ok: true });
+});
+
+// Zypage Webhook: donate >= 15k VND adds directly to songQueue (no Focus step)
+app.post('/webhook/zypage', (req, res) => {
+  const donor = req.body?.donor ?? req.body?.name ?? req.body?.user ?? 'Mạnh thường quân';
+  const amount = Number(req.body?.amount ?? req.body?.value ?? 0) || 0;
+  const coins = Number(req.body?.coins ?? req.body?.diamonds ?? 0) || 0;
+  const message = String(req.body?.message ?? req.body?.note ?? '').trim();
+
+  dispatchDonateAlert({ donor, amount, message, coins });
+
+  let songResult = null;
+  if (amount >= ZYPAGE_MIN_SONG_VND) {
+    songResult = songManager.registerDonateRequest({
+      user: String(donor),
+      amount,
+      message,
+    });
+    if (songResult.ok) {
+      pushLog({
+        type: 'system',
+        label: 'ZYPAGE SONG',
+        user: String(donor),
+        text: songResult.ttsText,
+      });
+      speakSystemEvent(songResult.ttsText, 'donate', String(donor));
+      emitSongQueueUpdate();
+    }
+  }
+
+  res.json({
+    ok: true,
+    songQueued: Boolean(songResult?.ok),
+    songResult,
+    songQueue: songManager.getState(),
+  });
 });
 
 app.post('/api/test', async (req, res) => {
@@ -2091,6 +2393,10 @@ app.get(['/overlay', '/overlay.html'], (_req, res) => {
 
 app.get(['/valorant-wheel', '/valorant-wheel.html'], (_req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'valorant-wheel.html'));
+});
+
+app.get(['/valorant-queue', '/valorant-queue.html'], (_req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'valorant-queue.html'));
 });
 
 app.get(['/hub', '/control'], (_req, res) => {

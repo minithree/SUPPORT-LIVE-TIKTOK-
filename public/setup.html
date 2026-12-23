@@ -554,6 +554,7 @@
         <a href="/teleprompter.html">Teleprompter</a>
         <a href="/overlay.html">Overlay OBS</a>
         <a href="/valorant-wheel.html">Wheel OBS</a>
+        <a href="/valorant-queue.html">Queue OBS</a>
       </nav>
       <div>
         <a href="/" class="btn btn-primary">Mở Link Đọc (/)</a>
@@ -982,11 +983,12 @@
           </div>
 
           <div class="field-group" style="margin-bottom: 0;">
-            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL</label>
+            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL (Vòng quay &amp; Queue)</label>
             <div class="input-row">
               <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS Vòng quay VALORANT" />
               <button id="btn-copy-wheel-url" type="button" class="btn btn-sm btn-sky">Sao chép URL</button>
             </div>
+            <p class="panel-meta">Overlay Hàng chờ riêng (Noel): <a href="/valorant-queue.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-queue.html</a> · Webhook Zypage: <span class="mono">POST /webhook/zypage</span></p>
           </div>
 
           <div id="wheel-feedback" class="notice hidden" role="status"></div>
@@ -1069,7 +1071,7 @@
             <span id="webhook-status-label" class="panel-meta">Kiểm tra...</span>
           </div>
           <p style="margin: 0 0 12px; font-size: 0.86rem; color: var(--text-secondary);">
-            Nếu biến môi trường <span class="mono">WEBHOOK_SECRET</span> để trống, endpoint nhận thẳng payload mà không yêu cầu header bí mật.
+            Nhận thẳng payload donate mà không cần khóa bí mật. Hỗ trợ cả <span class="mono">POST /webhook/zypage</span> (≥ 15.000đ tự thêm thẳng vào hàng chờ hát).
           </p>
           <div class="input-row" style="margin-bottom: 10px;">
             <input id="input-webhook-url" type="text" class="input mono" readonly aria-label="URL Webhook Donate" />
@@ -1419,9 +1421,7 @@
           ? 'Đang xử lý: ' + snap.currentlySpeaking.text
           : 'Đang rảnh';
 
-        el.webhookStatusLabel.textContent = snap.webhookConfigured
-          ? 'Bảo vệ bằng WEBHOOK_SECRET'
-          : 'Nhận thẳng (không đặt WEBHOOK_SECRET)';
+        el.webhookStatusLabel.textContent = 'Nhận thẳng (không khóa)';
       }
 
       function formatBytesClient(bytes) {
