@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bảng Giá Hát Noel &amp; Overlay · TikTok LIVE</title>
-  <meta name="description" content="Overlay nền trong suốt phong cách Giáng sinh cho OBS / TikTok LIVE Studio với Bảng giá hát, Hàng chờ Focus 90s và TTS tiếng Việt." />
+  <title>Overlay Đồng Bộ All-in-One · TikTok LIVE</title>
+  <meta name="description" content="Overlay nền trong suốt đồng bộ Bảng giá hát Noel, Hàng chờ Focus 90s, Thanh tiến độ & Vòng quay Agent VALORANT 10s trong cùng 1 link OBS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -12,15 +12,23 @@
     :root {
       --card-bg: rgba(15, 23, 42, 0.80);
       --card-border: rgba(255, 255, 255, 0.18);
+      --wheel-bg: rgba(9, 13, 22, 0.94);
+      --panel-bg: rgba(15, 23, 42, 0.94);
+      --border-subtle: rgba(148, 163, 184, 0.28);
+      --border-active: rgba(250, 204, 21, 0.72);
+      --border-locked: rgba(52, 211, 153, 0.76);
       --xmas-red: #dc2626;
       --xmas-burgundy: #b91c1c;
       --xmas-pine: #15803d;
       --xmas-gold: #facc15;
       --xmas-snow: #f8fafc;
+      --text-primary: #f8fafc;
       --text-secondary: #cbd5e1;
       --text-muted: #94a3b8;
       --accent-donate: #34d399;
       --accent-chat: #7dd3fc;
+      --accent-yellow: #fde047;
+      --accent-emerald: #34d399;
       --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     }
@@ -45,9 +53,10 @@
       font-variant-numeric: tabular-nums;
     }
 
+    /* Full-viewport non-blocking overlay zones */
     .stage {
-      width: 100%;
-      height: 100%;
+      position: fixed;
+      inset: 0;
       padding: 20px;
       display: flex;
       flex-direction: column;
@@ -55,10 +64,33 @@
       align-items: flex-start;
       gap: 12px;
       pointer-events: none;
+      z-index: 10;
     }
 
     .stage.is-top { justify-content: flex-start; }
     .stage.is-right { align-items: flex-end; }
+
+    .queue-stage {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 12;
+    }
+
+    .wheel-overlay-stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      pointer-events: none;
+      z-index: 30;
+    }
 
     /* Noel Glassmorphism Card */
     .xmas-card {
@@ -75,7 +107,6 @@
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
     }
 
-    /* Viền kẹo gậy đỏ - trắng ở cạnh trên */
     .xmas-card::before {
       content: "";
       position: absolute;
@@ -93,7 +124,6 @@
       z-index: 2;
     }
 
-    /* Light CSS snowfall inside card (16 low-cost dots) */
     .snow-layer {
       position: absolute;
       inset: 4px 0 0 0;
@@ -181,7 +211,6 @@
       color: #e2e8f0;
     }
 
-    /* Price List */
     .price-list {
       display: flex;
       flex-direction: column;
@@ -224,7 +253,6 @@
       white-space: nowrap;
     }
 
-    /* Song Queue Rows */
     .queue-section-label {
       display: flex;
       align-items: center;
@@ -262,7 +290,6 @@
       transition: border-color 200ms ease, box-shadow 200ms ease;
     }
 
-    /* Focus gold pulse */
     .focus-pulse {
       border: 1.5px solid var(--xmas-gold) !important;
       animation: goldGlow 1.5s ease-in-out infinite alternate;
@@ -338,13 +365,8 @@
       transform: translateY(0);
     }
 
-    .alert-card.type-gift {
-      border-color: rgba(250, 204, 21, 0.65);
-    }
-
-    .alert-card.type-donate {
-      border-color: rgba(52, 211, 153, 0.65);
-    }
+    .alert-card.type-gift { border-color: rgba(250, 204, 21, 0.65); }
+    .alert-card.type-donate { border-color: rgba(52, 211, 153, 0.65); }
 
     .alert-inner {
       padding: 11px 15px 12px;
@@ -378,10 +400,429 @@
       word-break: break-word;
     }
 
+    /* VALORANT Queue Corner Widget (Noel) */
+    .vq-card {
+      width: 320px;
+      max-width: calc(100vw - 40px);
+    }
+
+    .vq-inner {
+      position: relative;
+      z-index: 1;
+      padding: 12px 14px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .vq-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .vq-title {
+      margin: 0;
+      font-size: 0.88rem;
+      font-weight: 800;
+      color: var(--xmas-snow);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .vq-badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background-color: var(--xmas-pine);
+      border: 1px solid rgba(187, 247, 208, 0.35);
+      color: #f8fafc;
+      font-size: 0.72rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .vq-badge.is-waiting {
+      background-color: var(--xmas-burgundy);
+      border-color: rgba(254, 202, 202, 0.4);
+    }
+
+    .vq-badge.is-off {
+      background-color: rgba(71, 85, 105, 0.7);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .progress-label { color: var(--text-secondary); }
+    .progress-value { color: var(--xmas-gold); }
+
+    .progress-wrap {
+      position: relative;
+      padding: 4px 0;
+    }
+
+    .xmas-progress-track {
+      width: 100%;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .xmas-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: repeating-linear-gradient(
+        -45deg,
+        #ef4444,
+        #ef4444 10px,
+        #f8fafc 10px,
+        #f8fafc 16px
+      );
+      background-size: 40px 40px;
+      animation: candyMove 1.2s linear infinite;
+      transition: width 0.35s ease;
+    }
+
+    @keyframes candyMove {
+      0% { background-position: 0 0; }
+      100% { background-position: 40px 0; }
+    }
+
+    .progress-marker {
+      position: absolute;
+      top: 50%;
+      left: 4%;
+      transform: translate(-50%, -50%);
+      font-size: 16px;
+      line-height: 1;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+      transition: left 0.35s ease;
+      pointer-events: none;
+    }
+
+    .ready-banner {
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: rgba(185, 28, 28, 0.32);
+      border: 1.5px solid var(--xmas-gold);
+      color: var(--xmas-gold);
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-align: center;
+      animation: softPulse 1.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes softPulse {
+      from { box-shadow: 0 0 4px rgba(250, 204, 21, 0.25); opacity: 0.9; }
+      to { box-shadow: 0 0 14px rgba(250, 204, 21, 0.72); opacity: 1; }
+    }
+
+    .vq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .vq-empty {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.16);
+      font-size: 0.73rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .vq-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.70);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 0.75rem;
+    }
+
+    .vq-item.is-next {
+      border-color: rgba(250, 204, 21, 0.55);
+      background: rgba(185, 28, 28, 0.20);
+    }
+
+    .vq-item-label {
+      font-weight: 700;
+      color: var(--xmas-snow);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .vq-item.is-next .vq-item-label { color: #fef08a; }
+
+    .vq-item-meta {
+      font-size: 0.70rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* VALORANT Agent Wheel Center Overlay */
+    .wheel-widget {
+      width: 460px;
+      max-width: calc(100vw - 40px);
+      background-color: var(--wheel-bg);
+      border: 1.5px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: wheelPop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+    }
+
+    @keyframes wheelPop {
+      0% { transform: scale(0.92); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .wheel-widget.is-spinning {
+      border-color: var(--border-active);
+      box-shadow: 0 0 36px rgba(250, 204, 21, 0.28), 0 18px 42px rgba(0, 0, 0, 0.68);
+    }
+
+    .wheel-widget.is-result {
+      border-color: var(--border-locked);
+      box-shadow: 0 0 34px rgba(52, 211, 153, 0.32), 0 18px 42px rgba(0, 0, 0, 0.68);
+    }
+
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .hud-title-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .status-tag {
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background-color: rgba(15, 23, 42, 0.85);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .status-tag.is-on {
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--accent-emerald);
+      background-color: rgba(6, 78, 59, 0.45);
+    }
+
+    .status-tag.is-spinning {
+      border-color: rgba(250, 204, 21, 0.65);
+      color: var(--accent-yellow);
+      background-color: rgba(113, 63, 18, 0.5);
+    }
+
+    .hud-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .wheel-stage-inner {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    .wheel-ring-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 344px;
+      height: 344px;
+      max-width: 100%;
+    }
+
+    .wheel-pointer {
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      width: 0;
+      height: 0;
+      margin-left: -13px;
+      border-left: 13px solid transparent;
+      border-right: 13px solid transparent;
+      border-top: 22px solid var(--accent-yellow);
+      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.78));
+      transform-origin: 50% 0%;
+      transform: rotate(0deg);
+      transition: transform 65ms ease-out;
+      z-index: 5;
+    }
+
+    .wheel-pointer.is-tick {
+      transform: rotate(-16deg) scale(1.06);
+    }
+
+    .wheel-rotor {
+      width: 340px;
+      height: 340px;
+      max-width: 100%;
+      border-radius: 50%;
+      will-change: transform;
+      transform: rotate(0rad);
+      filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.5));
+    }
+
+    .wheel-canvas {
+      width: 340px;
+      height: 340px;
+      max-width: 100%;
+      display: block;
+    }
+
+    .wheel-hub {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 58px;
+      height: 58px;
+      margin-left: -29px;
+      margin-top: -29px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #1e293b, #090d16);
+      border: 3.5px solid var(--accent-yellow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--accent-yellow);
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.35);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .spin-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.2);
+      overflow: hidden;
+    }
+
+    .spin-progress-bar {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #facc15, #34d399);
+    }
+
+    .spin-caption {
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-align: center;
+    }
+
+    .spin-live-agent {
+      color: var(--accent-yellow);
+      font-weight: 800;
+    }
+
+    .result-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background-color: var(--panel-bg);
+      border: 1.5px solid var(--border-locked);
+    }
+
+    .result-kicker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--accent-emerald);
+      text-transform: uppercase;
+    }
+
+    .result-role {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background-color: rgba(15, 23, 42, 0.9);
+    }
+
+    .result-agent {
+      font-size: 1.75rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      line-height: 1.1;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .result-donor {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
     .audio-unlock-hint {
       position: fixed;
       top: 14px;
-      right: 14px;
+      left: 14px;
       padding: 8px 13px;
       border-radius: 10px;
       background-color: rgba(15, 23, 42, 0.92);
@@ -391,24 +832,24 @@
       font-weight: 700;
       cursor: pointer;
       pointer-events: auto;
-      z-index: 20;
+      z-index: 40;
     }
 
     .hidden { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
-      .snowflake, .focus-pulse { animation: none !important; }
+      .snowflake, .focus-pulse, .xmas-progress-fill, .ready-banner { animation: none !important; }
       .alert-card { transition: none; }
     }
   </style>
 </head>
-<body>
+<body data-wheel-state="idle">
   <button id="btn-audio-unlock" type="button" class="audio-unlock-hint hidden">
     Bấm 1 lần để bật âm thanh Overlay
   </button>
 
+  <!-- Zone 1: Bottom-Left — Alert Toast & Noel Song Price Board -->
   <main id="overlay-stage" class="stage">
-    <!-- Transient Alert Toast -->
     <article id="alert-card" class="xmas-card alert-card" aria-live="polite" aria-atomic="true">
       <div class="alert-inner">
         <div class="alert-meta">
@@ -420,7 +861,6 @@
       </div>
     </article>
 
-    <!-- Noel Song Price Board & Focus Queue -->
     <section id="song-board" class="xmas-card song-widget" aria-label="Bảng Giá Hát Noel và Hàng Chờ">
       <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
       <div class="song-inner">
@@ -459,52 +899,207 @@
         <div id="song-queue-list" class="queue-list" aria-live="polite">
           <div class="queue-empty">Tặng đúng quà hát rồi comment tên bài trong 90s 🎶</div>
         </div>
+        <div id="song-full-banner" class="hidden" style="margin-top:6px;padding:6px 10px;border-radius:8px;border:1px solid rgba(250,204,21,0.55);background:rgba(185,28,28,0.36);color:#fef08a;font-size:0.76rem;font-weight:700;text-align:center;"></div>
       </div>
     </section>
   </main>
 
+  <!-- Zone 2: Top-Right — VALORANT Queue Progress Widget (Noel) -->
+  <aside id="queue-stage" class="queue-stage" aria-label="Hàng chờ quay Agent VALORANT">
+    <section id="vq-card" class="xmas-card vq-card">
+      <div id="vq-snow-layer" class="snow-layer" aria-hidden="true"></div>
+      <div class="vq-inner">
+        <header class="vq-header">
+          <h2 class="vq-title">🎄 Quay Agent VALORANT</h2>
+          <span id="vq-badge" class="vq-badge mono">0 chờ</span>
+        </header>
+
+        <div class="progress-meta">
+          <span class="progress-label">Hoa hồng / TikTok</span>
+          <span id="vq-progress-value" class="progress-value mono">0/50</span>
+        </div>
+
+        <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0" id="vq-progress-a11y">
+          <div class="xmas-progress-track">
+            <div id="vq-progress-fill" class="xmas-progress-fill"></div>
+          </div>
+          <span id="vq-progress-marker" class="progress-marker" aria-hidden="true">🎅</span>
+        </div>
+
+        <div id="vq-ready-banner" class="ready-banner hidden">
+          🎁 Ván sau: Quay Agent!
+        </div>
+
+        <div id="vq-queue-list" class="vq-list" aria-live="polite">
+          <div class="vq-empty">Tích đủ 50 Hoa hồng hoặc TikTok để thêm lượt quay.</div>
+        </div>
+      </div>
+    </section>
+  </aside>
+
+  <!-- Zone 3: Center — VALORANT Agent Wheel (auto-shows on spin + result spotlight, or ?showWheel=1) -->
+  <div id="wheel-overlay-stage" class="wheel-overlay-stage hidden" aria-live="polite">
+    <section id="wheel-widget" class="wheel-widget">
+      <header class="hud-header">
+        <div class="hud-title-group">
+          <span class="hud-title">VALORANT WHEEL</span>
+          <span id="wheel-status-tag" class="status-tag is-on">BẬT</span>
+        </div>
+        <div class="hud-meta mono">
+          <span id="wheel-threshold-text">≥ 50 XU</span>
+          <span aria-hidden="true">·</span>
+          <span id="wheel-queue-count">0 ván sau</span>
+        </div>
+      </header>
+
+      <div class="wheel-stage-inner">
+        <div class="wheel-ring-wrap">
+          <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true"></div>
+          <div id="wheel-rotor" class="wheel-rotor">
+            <canvas id="wheel-canvas" class="wheel-canvas" width="680" height="680" aria-label="Vòng quay Agent VALORANT"></canvas>
+          </div>
+          <div id="wheel-hub" class="wheel-hub">NEXT</div>
+        </div>
+        <div id="spin-progress-track" class="spin-progress-track hidden">
+          <div id="spin-progress-bar" class="spin-progress-bar"></div>
+        </div>
+        <div id="spin-caption" class="spin-caption">Chờ đủ 50 xu / Hoa hồng để quay</div>
+      </div>
+
+      <div id="result-card" class="result-card hidden">
+        <div class="result-kicker">
+          <span>AGENT VÁN SAU ĐÃ CHỐT</span>
+          <span id="result-role" class="result-role">Duelist</span>
+        </div>
+        <div id="result-agent" class="result-agent">JETT</div>
+        <div id="result-donor" class="result-donor"></div>
+      </div>
+    </section>
+  </div>
+
   <script src="/socket.io/socket.io.js"></script>
   <script>
     (function () {
+      const DEFAULT_AGENTS = [
+        { name: 'Jett', role: 'Duelist', color: '#38bdf8' },
+        { name: 'Reyna', role: 'Duelist', color: '#c084fc' },
+        { name: 'Phoenix', role: 'Duelist', color: '#fb923c' },
+        { name: 'Raze', role: 'Duelist', color: '#f97316' },
+        { name: 'Yoru', role: 'Duelist', color: '#60a5fa' },
+        { name: 'Neon', role: 'Duelist', color: '#22d3ee' },
+        { name: 'Iso', role: 'Duelist', color: '#818cf8' },
+        { name: 'Waylay', role: 'Duelist', color: '#f472b6' },
+        { name: 'Hush', role: 'Duelist', color: '#94a3b8' },
+        { name: 'Sova', role: 'Initiator', color: '#38bdf8' },
+        { name: 'Breach', role: 'Initiator', color: '#f59e0b' },
+        { name: 'Skye', role: 'Initiator', color: '#4ade80' },
+        { name: 'KAY/O', role: 'Initiator', color: '#60a5fa' },
+        { name: 'Fade', role: 'Initiator', color: '#a78bfa' },
+        { name: 'Gekko', role: 'Initiator', color: '#a3e635' },
+        { name: 'Tejo', role: 'Initiator', color: '#fbbf24' },
+        { name: 'Brimstone', role: 'Controller', color: '#ea580c' },
+        { name: 'Viper', role: 'Controller', color: '#22c55e' },
+        { name: 'Omen', role: 'Controller', color: '#818cf8' },
+        { name: 'Astra', role: 'Controller', color: '#c084fc' },
+        { name: 'Harbor', role: 'Controller', color: '#2dd4bf' },
+        { name: 'Clove', role: 'Controller', color: '#f472b6' },
+        { name: 'Miks', role: 'Controller', color: '#38bdf8' },
+        { name: 'Sage', role: 'Sentinel', color: '#2dd4bf' },
+        { name: 'Cypher', role: 'Sentinel', color: '#cbd5e1' },
+        { name: 'Killjoy', role: 'Sentinel', color: '#facc15' },
+        { name: 'Chamber', role: 'Sentinel', color: '#fbbf24' },
+        { name: 'Deadlock', role: 'Sentinel', color: '#94a3b8' },
+        { name: 'Vyse', role: 'Sentinel', color: '#a78bfa' },
+        { name: 'Veto', role: 'Sentinel', color: '#f87171' },
+      ];
+
       const params = new URLSearchParams(window.location.search);
+      const hideSet = new Set(
+        String(params.get('hide') || '')
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      const hideSong = hideSet.has('song') || params.get('view') === 'alerts';
+      const hideQueue = hideSet.has('queue');
+      const hideWheel = hideSet.has('wheel');
+      const showWheelAlways = params.get('showWheel') === '1';
+      const poolQuery = params.get('pool') || '';
+      const rolesQuery = params.get('roles') || '';
+      const excludeQuery = params.get('exclude') || '';
+
+      // Stage elements
       const stage = document.getElementById('overlay-stage');
+      const queueStage = document.getElementById('queue-stage');
+      const wheelOverlayStage = document.getElementById('wheel-overlay-stage');
+
+      // Song / Alert elements
       const card = document.getElementById('alert-card');
       const kindEl = document.getElementById('alert-kind');
       const userEl = document.getElementById('alert-user');
       const bodyEl = document.getElementById('alert-body');
       const unlockBtn = document.getElementById('btn-audio-unlock');
-
       const songBoard = document.getElementById('song-board');
       const songBadge = document.getElementById('song-queue-badge');
       const songStatusLabel = document.getElementById('song-status-label');
       const songQueueList = document.getElementById('song-queue-list');
+      const songFullBanner = document.getElementById('song-full-banner');
       const snowLayer = document.getElementById('snow-layer');
+
+      // Queue Widget elements
+      const vqSnowLayer = document.getElementById('vq-snow-layer');
+      const vqBadgeEl = document.getElementById('vq-badge');
+      const vqProgressValueEl = document.getElementById('vq-progress-value');
+      const vqProgressFillEl = document.getElementById('vq-progress-fill');
+      const vqProgressMarkerEl = document.getElementById('vq-progress-marker');
+      const vqProgressA11yEl = document.getElementById('vq-progress-a11y');
+      const vqReadyBannerEl = document.getElementById('vq-ready-banner');
+      const vqQueueListEl = document.getElementById('vq-queue-list');
+
+      // Wheel elements
+      const wheelWidget = document.getElementById('wheel-widget');
+      const wheelStatusTag = document.getElementById('wheel-status-tag');
+      const wheelThresholdText = document.getElementById('wheel-threshold-text');
+      const wheelQueueCount = document.getElementById('wheel-queue-count');
+      const wheelPointer = document.getElementById('wheel-pointer');
+      const wheelRotor = document.getElementById('wheel-rotor');
+      const wheelHub = document.getElementById('wheel-hub');
+      const wheelCanvas = document.getElementById('wheel-canvas');
+      const wheelCtx = wheelCanvas.getContext('2d');
+      const spinProgressTrack = document.getElementById('spin-progress-track');
+      const spinProgressBar = document.getElementById('spin-progress-bar');
+      const spinCaption = document.getElementById('spin-caption');
+      const resultCard = document.getElementById('result-card');
+      const resultRole = document.getElementById('result-role');
+      const resultAgent = document.getElementById('result-agent');
+      const resultDonor = document.getElementById('result-donor');
 
       if (params.get('pos') === 'top') stage.classList.add('is-top');
       if (params.get('align') === 'right') stage.classList.add('is-right');
-      if (params.get('view') === 'alerts') songBoard.classList.add('hidden');
+      if (hideSong) songBoard.classList.add('hidden');
       if (params.get('view') === 'songs') card.classList.add('hidden');
+      if (hideQueue) queueStage.classList.add('hidden');
 
-      // Lightweight CSS-only snow (16 dots)
-      for (let i = 0; i < 16; i += 1) {
-        const flake = document.createElement('span');
-        flake.className = 'snowflake';
-        flake.style.left = `${(i * 6.5 + 3) % 98}%`;
-        flake.style.animationDuration = `${6 + (i % 5) * 1.6}s`;
-        flake.style.animationDelay = `${-(i * 0.7)}s`;
-        flake.style.opacity = `${0.35 + (i % 3) * 0.18}`;
-        const size = 2 + (i % 2);
-        flake.style.width = `${size}px`;
-        flake.style.height = `${size}px`;
-        snowLayer.appendChild(flake);
+      function populateSnow(target, count) {
+        if (!target) return;
+        for (let i = 0; i < count; i += 1) {
+          const flake = document.createElement('span');
+          flake.className = 'snowflake';
+          flake.style.left = `${(i * (92 / count) + 3) % 98}%`;
+          flake.style.animationDuration = `${6 + (i % 5) * 1.5}s`;
+          flake.style.animationDelay = `${-(i * 0.7)}s`;
+          flake.style.opacity = `${0.35 + (i % 3) * 0.18}`;
+          const size = 2 + (i % 2);
+          flake.style.width = `${size}px`;
+          flake.style.height = `${size}px`;
+          target.appendChild(flake);
+        }
       }
+      populateSnow(snowLayer, 14);
+      populateSnow(vqSnowLayer, 10);
 
-      let songState = {
-        enabled: true,
-        maxQueue: 3,
-        count: 0,
-        queue: [],
-      };
+      // ===================== 1. SONG QUEUE =====================
+      let songState = { enabled: true, maxQueue: 3, count: 0, queue: [] };
 
       function renderSongQueue() {
         const list = Array.isArray(songState.queue) ? songState.queue : [];
@@ -512,15 +1107,10 @@
         songBadge.textContent = `${list.length}/${maxQ}`;
         songBadge.classList.toggle('is-paused', !songState.enabled);
 
-        if (!songState.enabled) {
-          songStatusLabel.textContent = 'Tạm đóng';
-        } else if (list.some((s) => s.focusActive)) {
-          songStatusLabel.textContent = 'Đang Focus 90s';
-        } else if (list.length >= maxQ) {
-          songStatusLabel.textContent = 'Đã đầy';
-        } else {
-          songStatusLabel.textContent = 'Sẵn sàng';
-        }
+        if (!songState.enabled) songStatusLabel.textContent = 'Tạm đóng';
+        else if (list.some((s) => s.focusActive)) songStatusLabel.textContent = 'Đang Focus 90s';
+        else if (list.length >= maxQ) songStatusLabel.textContent = 'Đã đầy';
+        else songStatusLabel.textContent = 'Sẵn sàng';
 
         songQueueList.innerHTML = '';
         if (list.length === 0) {
@@ -542,15 +1132,12 @@
 
           const top = document.createElement('div');
           top.className = 'queue-row-top';
-
           const userSpan = document.createElement('span');
           userSpan.className = 'queue-user';
           userSpan.textContent = `#${idx + 1} ${slot.giftIcon || '🎤'} ${slot.user || 'Khán giả'}`;
-
           const tierSpan = document.createElement('span');
           tierSpan.className = 'queue-tier';
           tierSpan.textContent = slot.tierLabel || slot.giftName || '';
-
           top.appendChild(userSpan);
           top.appendChild(tierSpan);
 
@@ -581,15 +1168,14 @@
         });
       }
 
-      // Tick countdown every 1s only when at least one focused slot is active
       setInterval(() => {
         if (Array.isArray(songState.queue) && songState.queue.some((s) => s.focusActive)) {
           renderSongQueue();
         }
       }, 1000);
 
-      // TTS Alert Queue (existing priority behavior)
-      const queue = [];
+      // ===================== 2. TTS ALERTS =====================
+      const ttsQueue = [];
       let seqCounter = 0;
       let isPlaying = false;
       let audioCtx = null;
@@ -604,16 +1190,14 @@
         if (!item) return;
         const type = String(item.type || 'chat').toLowerCase();
         const rawText = String(item.rawText || item.text || '').replace(/\s+/g, ' ').trim();
-        if (type === 'chat' && Array.from(rawText).length < 2) {
-          return;
-        }
-        queue.push({
+        if (type === 'chat' && Array.from(rawText).length < 2) return;
+        ttsQueue.push({
           ...item,
           type,
           priority: typeof item.priority === 'number' ? item.priority : getPriority(type),
           seq: ++seqCounter,
         });
-        queue.sort((a, b) => (a.priority - b.priority) || (a.seq - b.seq));
+        ttsQueue.sort((a, b) => (a.priority - b.priority) || (a.seq - b.seq));
         void drainQueue();
       }
 
@@ -631,9 +1215,7 @@
       function base64ToArrayBuffer(b64) {
         const bin = atob(b64);
         const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i += 1) {
-          bytes[i] = bin.charCodeAt(i);
-        }
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
         return bytes.buffer;
       }
 
@@ -653,20 +1235,15 @@
               src.start(0);
             });
             return true;
-          } catch {
-            // fallback
-          }
+          } catch {}
         }
-
         return new Promise((resolve) => {
           const audio = new Audio(`data:${mime || 'audio/mpeg'};base64,${base64}`);
           audio.playbackRate = Math.max(0.5, Math.min(2.5, Number(speed) || 1));
           audio.onended = () => resolve(true);
           audio.onerror = () => resolve(false);
           audio.play().catch((err) => {
-            if (err && err.name === 'NotAllowedError') {
-              unlockBtn.classList.remove('hidden');
-            }
+            if (err && err.name === 'NotAllowedError') unlockBtn.classList.remove('hidden');
             resolve(false);
           });
         });
@@ -674,10 +1251,7 @@
 
       function speakWithBrowserFallback(text, speed) {
         return new Promise((resolve) => {
-          if (!('speechSynthesis' in window) || !text) {
-            resolve(false);
-            return;
-          }
+          if (!('speechSynthesis' in window) || !text) { resolve(false); return; }
           try {
             const utter = new SpeechSynthesisUtterance(text);
             utter.lang = 'vi-VN';
@@ -686,18 +1260,12 @@
             const viVoice = voices.find((v) => String(v.lang || '').toLowerCase().startsWith('vi'));
             if (viVoice) utter.voice = viVoice;
             let done = false;
-            const finish = () => {
-              if (done) return;
-              done = true;
-              resolve(true);
-            };
+            const finish = () => { if (done) return; done = true; resolve(true); };
             utter.onend = finish;
             utter.onerror = finish;
             setTimeout(finish, 9000);
             window.speechSynthesis.speak(utter);
-          } catch {
-            resolve(false);
-          }
+          } catch { resolve(false); }
         });
       }
 
@@ -720,8 +1288,8 @@
         if (isPlaying) return;
         isPlaying = true;
         try {
-          while (queue.length > 0) {
-            const item = queue.shift();
+          while (ttsQueue.length > 0) {
+            const item = ttsQueue.shift();
             if (!item) continue;
             showAlertCard(item);
             const startedAt = Date.now();
@@ -733,13 +1301,10 @@
                 if (ok) played = true;
               }
             }
-            if (!played) {
-              await speakWithBrowserFallback(item.text, item.ttsSpeed || 1);
-            }
+            if (!played) await speakWithBrowserFallback(item.text, item.ttsSpeed || 1);
             const elapsed = Date.now() - startedAt;
             const minDisplayMs = item.type === 'gift' || item.type === 'donate' ? 3500 : 2500;
-            const tailPause = Math.max(800, minDisplayMs - elapsed);
-            await new Promise((r) => setTimeout(r, tailPause));
+            await new Promise((r) => setTimeout(r, Math.max(800, minDisplayMs - elapsed)));
             hideAlertCard();
             await new Promise((r) => setTimeout(r, 240));
           }
@@ -754,28 +1319,450 @@
         unlockBtn.classList.add('hidden');
       });
 
-      renderSongQueue();
+      // ===================== 3. VALORANT QUEUE + 10S WHEEL =====================
+      const wheelState = {
+        enabled: false,
+        minCoins: 50,
+        progress: 0,
+        target: 50,
+        queue: [],
+        activePool: DEFAULT_AGENTS.map((a) => a.name),
+        agentsMeta: DEFAULT_AGENTS,
+        currentSpin: null,
+        lastResult: null,
+        rotationRad: 0,
+        animFrameId: null,
+        animFallbackTimer: null,
+        activeSpinKey: null,
+        lastSliceIdx: -1,
+        pointerTickTimer: null,
+        highlightAgent: '',
+        resultHideTimer: null,
+        showResultSpotlight: false,
+        socketConnected: false,
+        audioCtx: null,
+      };
 
+      function getPoolItems() {
+        const metaByName = new Map((wheelState.agentsMeta || DEFAULT_AGENTS).map((a) => [a.name.toLowerCase(), a]));
+        const names = Array.isArray(wheelState.activePool) && wheelState.activePool.length > 0
+          ? wheelState.activePool
+          : DEFAULT_AGENTS.map((a) => a.name);
+        return names.map((name) => metaByName.get(String(name).toLowerCase()) || {
+          name,
+          role: 'Agent',
+          color: '#38bdf8',
+        });
+      }
+
+      function drawStaticWheel(highlightName) {
+        if (!wheelCtx) return;
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const w = wheelCanvas.width;
+        const h = wheelCanvas.height;
+        const cx = w / 2;
+        const cy = h / 2;
+        const radius = w * 0.46;
+        const arc = (Math.PI * 2) / count;
+        const targetLower = String(highlightName || '').trim().toLowerCase();
+
+        wheelCtx.clearRect(0, 0, w, h);
+
+        wheelCtx.save();
+        wheelCtx.beginPath();
+        wheelCtx.arc(cx, cy, radius + 12, 0, Math.PI * 2);
+        wheelCtx.fillStyle = '#090d16';
+        wheelCtx.fill();
+        wheelCtx.lineWidth = 5;
+        wheelCtx.strokeStyle = targetLower ? 'rgba(52, 211, 153, 0.85)' : 'rgba(250, 204, 21, 0.65)';
+        wheelCtx.stroke();
+        wheelCtx.restore();
+
+        for (let i = 0; i < count; i += 1) {
+          const item = pool[i];
+          const startAngle = i * arc;
+          const endAngle = startAngle + arc;
+          const isWinner = targetLower && item.name.toLowerCase() === targetLower;
+
+          wheelCtx.save();
+          wheelCtx.beginPath();
+          wheelCtx.moveTo(cx, cy);
+          wheelCtx.arc(cx, cy, radius, startAngle, endAngle);
+          wheelCtx.closePath();
+          wheelCtx.fillStyle = isWinner ? '#065f46' : (i % 2 === 0 ? '#111827' : '#1b2840');
+          wheelCtx.fill();
+          wheelCtx.lineWidth = isWinner ? 4 : 2;
+          wheelCtx.strokeStyle = isWinner ? '#fde047' : 'rgba(148, 163, 184, 0.25)';
+          wheelCtx.stroke();
+
+          wheelCtx.beginPath();
+          wheelCtx.arc(cx, cy, radius - 5, startAngle + 0.008, endAngle - 0.008);
+          wheelCtx.lineWidth = isWinner ? 14 : 10;
+          wheelCtx.strokeStyle = isWinner ? '#fde047' : (item.color || '#38bdf8');
+          wheelCtx.stroke();
+
+          const midAngle = startAngle + arc / 2;
+          wheelCtx.translate(cx, cy);
+          wheelCtx.rotate(midAngle);
+          wheelCtx.textAlign = 'right';
+          wheelCtx.textBaseline = 'middle';
+          wheelCtx.fillStyle = isWinner ? '#fef08a' : '#f8fafc';
+          wheelCtx.font = count > 20
+            ? (isWinner ? '800 22px "Plus Jakarta Sans", sans-serif' : '700 20px "Plus Jakarta Sans", sans-serif')
+            : (isWinner ? '800 26px "Plus Jakarta Sans", sans-serif' : '700 24px "Plus Jakarta Sans", sans-serif');
+          wheelCtx.fillText(item.name.toUpperCase(), radius - 22, 0);
+          wheelCtx.restore();
+        }
+      }
+
+      function applyRotorAngle(rad) {
+        wheelState.rotationRad = rad;
+        wheelRotor.style.transform = `rotate(${rad}rad)`;
+      }
+
+      function getSliceIndexAtPointer(rotationRad) {
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const arc = (Math.PI * 2) / count;
+        const twoPi = Math.PI * 2;
+        const pointerAngleInWheel = (((-Math.PI / 2 - rotationRad) % twoPi) + twoPi) % twoPi;
+        return Math.floor(pointerAngleInWheel / arc) % count;
+      }
+
+      function triggerPointerTick(playSound) {
+        wheelPointer.classList.add('is-tick');
+        if (wheelState.pointerTickTimer) clearTimeout(wheelState.pointerTickTimer);
+        wheelState.pointerTickTimer = setTimeout(() => {
+          wheelPointer.classList.remove('is-tick');
+        }, 70);
+        if (!playSound) return;
+        try {
+          if (!wheelState.audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) wheelState.audioCtx = new Ctx();
+          }
+          if (wheelState.audioCtx && wheelState.audioCtx.state === 'running') {
+            const osc = wheelState.audioCtx.createOscillator();
+            const gain = wheelState.audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = 820;
+            gain.gain.value = 0.02;
+            osc.connect(gain);
+            gain.connect(wheelState.audioCtx.destination);
+            osc.start();
+            osc.stop(wheelState.audioCtx.currentTime + 0.025);
+          }
+        } catch {}
+      }
+
+      function computeTargetRotation(pickedAgentName, currentRad) {
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const arc = (Math.PI * 2) / count;
+        let idx = pool.findIndex((a) => a.name.toLowerCase() === String(pickedAgentName || '').toLowerCase());
+        if (idx < 0) idx = 0;
+        const desiredMod = (-Math.PI / 2) - (idx + 0.5) * arc;
+        const twoPi = Math.PI * 2;
+        const normCurrent = ((currentRad % twoPi) + twoPi) % twoPi;
+        const normDesired = ((desiredMod % twoPi) + twoPi) % twoPi;
+        let delta = normDesired - normCurrent;
+        if (delta <= 0) delta += twoPi;
+        return currentRad + twoPi * 10 + delta;
+      }
+
+      function stopSpinTimers() {
+        if (wheelState.animFrameId !== null) {
+          cancelAnimationFrame(wheelState.animFrameId);
+          wheelState.animFrameId = null;
+        }
+        if (wheelState.animFallbackTimer !== null) {
+          clearInterval(wheelState.animFallbackTimer);
+          wheelState.animFallbackTimer = null;
+        }
+      }
+
+      function scheduleResultHide() {
+        if (wheelState.resultHideTimer) clearTimeout(wheelState.resultHideTimer);
+        if (showWheelAlways) return;
+        wheelState.resultHideTimer = setTimeout(() => {
+          wheelState.showResultSpotlight = false;
+          renderValorantWheel();
+        }, 8000);
+      }
+
+      function makeSpinKey(job) {
+        if (!job) return '';
+        return `${job.id || 'spin'}:${job.spinNonce || job.startedAt || ''}`;
+      }
+
+      function startWheelSpinAnimation(job) {
+        if (!job) return;
+        const spinKey = makeSpinKey(job);
+        if (wheelState.activeSpinKey === spinKey && (wheelState.animFrameId !== null || wheelState.animFallbackTimer !== null)) {
+          return;
+        }
+
+        stopSpinTimers();
+        if (wheelState.resultHideTimer) {
+          clearTimeout(wheelState.resultHideTimer);
+          wheelState.resultHideTimer = null;
+        }
+        wheelState.activeSpinKey = spinKey;
+        wheelState.highlightAgent = '';
+        drawStaticWheel('');
+
+        const durationMs = Math.max(1800, Number(job.spinDurationMs) || 10000);
+        const startRad = wheelState.rotationRad;
+        const targetRad = computeTargetRotation(job.pickedAgent, startRad);
+
+        let initialElapsed = 0;
+        if (job.startedAt) {
+          const parsed = Date.parse(job.startedAt);
+          if (Number.isFinite(parsed)) {
+            initialElapsed = Math.max(0, Math.min(durationMs - 100, Date.now() - parsed));
+          }
+        }
+        const startedPerf = performance.now() - initialElapsed;
+        const pool = getPoolItems();
+
+        function easeOutQuint(t) {
+          return 1 - Math.pow(1 - t, 5);
+        }
+
+        function step(nowPerf) {
+          const elapsed = Math.max(0, nowPerf - startedPerf);
+          const progress = Math.min(1, elapsed / durationMs);
+          const angle = startRad + (targetRad - startRad) * easeOutQuint(progress);
+          applyRotorAngle(angle);
+
+          const pct = Math.round(progress * 100);
+          spinProgressBar.style.width = `${pct}%`;
+          document.body.setAttribute('data-spin-progress', String(pct));
+
+          const sliceIdx = getSliceIndexAtPointer(angle);
+          if (sliceIdx !== wheelState.lastSliceIdx) {
+            wheelState.lastSliceIdx = sliceIdx;
+            const currentAgent = pool[sliceIdx]?.name || '';
+            if (progress < 0.99) triggerPointerTick(true);
+            wheelHub.textContent = currentAgent.slice(0, 5).toUpperCase() || 'SPIN';
+            spinCaption.innerHTML = `Đang quay: <span class="spin-live-agent">${currentAgent.toUpperCase()}</span> · ${job.donor} (${job.coins} xu)`;
+          }
+
+          if (progress >= 1) {
+            stopSpinTimers();
+            wheelState.highlightAgent = job.pickedAgent || '';
+            drawStaticWheel(wheelState.highlightAgent);
+            wheelHub.textContent = 'LOCK';
+          }
+        }
+
+        step(performance.now());
+        function rafLoop(nowPerf) {
+          step(nowPerf);
+          if (wheelState.animFrameId !== null || wheelState.animFallbackTimer !== null) {
+            wheelState.animFrameId = requestAnimationFrame(rafLoop);
+          }
+        }
+        wheelState.animFrameId = requestAnimationFrame(rafLoop);
+        wheelState.animFallbackTimer = setInterval(() => step(performance.now()), 40);
+      }
+
+      function renderValorantQueue() {
+        const enabled = Boolean(wheelState.enabled);
+        const target = Math.max(1, Number(wheelState.target) || 50);
+        const progress = Math.max(0, Math.min(target, Number(wheelState.progress) || 0));
+        const pct = Math.round((progress / target) * 100);
+        const list = Array.isArray(wheelState.queue) ? wheelState.queue : [];
+
+        vqProgressValueEl.textContent = `${progress}/${target}`;
+        vqProgressFillEl.style.width = `${pct}%`;
+        vqProgressMarkerEl.style.left = `${Math.max(4, Math.min(96, pct))}%`;
+        vqProgressMarkerEl.textContent = pct >= 80 ? '⭐' : '🎅';
+        vqProgressA11yEl.setAttribute('aria-valuemax', String(target));
+        vqProgressA11yEl.setAttribute('aria-valuenow', String(progress));
+
+        vqBadgeEl.classList.remove('is-waiting', 'is-off');
+        if (!enabled) {
+          vqBadgeEl.textContent = 'ĐANG TẮT';
+          vqBadgeEl.classList.add('is-off');
+        } else if (list.length > 0) {
+          vqBadgeEl.textContent = `${list.length} lượt chờ`;
+          vqBadgeEl.classList.add('is-waiting');
+        } else {
+          vqBadgeEl.textContent = '0 chờ';
+        }
+
+        if (wheelState.currentSpin) {
+          vqReadyBannerEl.classList.remove('hidden');
+          vqReadyBannerEl.textContent = `🎲 Đang quay Agent · ${wheelState.currentSpin.donor || 'Viewer'}...`;
+          vqBadgeEl.textContent = 'ĐANG QUAY';
+          vqBadgeEl.classList.add('is-waiting');
+        } else if (list.length > 0) {
+          vqReadyBannerEl.classList.remove('hidden');
+          vqReadyBannerEl.textContent = '🎁 Ván sau: Quay Agent!';
+        } else if (wheelState.lastResult) {
+          vqReadyBannerEl.classList.remove('hidden');
+          vqReadyBannerEl.textContent = `🎉 Chốt: ${String(wheelState.lastResult.pickedAgent || '').toUpperCase()} (${wheelState.lastResult.pickedRole || 'Agent'})`;
+        } else {
+          vqReadyBannerEl.classList.add('hidden');
+        }
+
+        vqQueueListEl.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'vq-empty';
+          empty.textContent = enabled
+            ? 'Tích đủ 50 Hoa hồng hoặc TikTok để thêm lượt quay.'
+            : 'Vòng quay Agent hiện đang tạm tắt.';
+          vqQueueListEl.appendChild(empty);
+          return;
+        }
+
+        list.slice(0, 4).forEach((job, idx) => {
+          const row = document.createElement('div');
+          row.className = idx === 0 ? 'vq-item is-next' : 'vq-item';
+          const label = document.createElement('span');
+          label.className = 'vq-item-label';
+          const donor = job.donor || 'Viewer';
+          label.textContent = idx === 0 ? `Ván tiếp theo: #1 (${donor})` : `Chờ: #${idx + 1} (${donor})`;
+          const meta = document.createElement('span');
+          meta.className = 'vq-item-meta mono';
+          meta.textContent = `${job.coins || 50} xu`;
+          row.appendChild(label);
+          row.appendChild(meta);
+          vqQueueListEl.appendChild(row);
+        });
+      }
+
+      function renderValorantWheel() {
+        const isSpinning = Boolean(wheelState.currentSpin);
+        const qLen = Array.isArray(wheelState.queue) ? wheelState.queue.length : 0;
+        const shouldShow = !hideWheel && (
+          showWheelAlways ||
+          isSpinning ||
+          (wheelState.showResultSpotlight && Boolean(wheelState.lastResult))
+        );
+
+        wheelThresholdText.textContent = `≥ ${wheelState.minCoins || 50} XU`;
+        wheelQueueCount.textContent = `${qLen} ván sau`;
+
+        if (!shouldShow) {
+          wheelOverlayStage.classList.add('hidden');
+          document.body.setAttribute('data-wheel-state', wheelState.lastResult ? 'result' : (wheelState.enabled ? 'idle' : 'off'));
+          return;
+        }
+
+        wheelOverlayStage.classList.remove('hidden');
+        wheelWidget.classList.remove('is-spinning', 'is-result');
+
+        if (isSpinning) {
+          document.body.setAttribute('data-wheel-state', 'spinning');
+          document.body.setAttribute('data-agent', wheelState.currentSpin.pickedAgent || '');
+          wheelWidget.classList.add('is-spinning');
+          wheelStatusTag.textContent = 'ĐANG QUAY';
+          wheelStatusTag.className = 'status-tag is-spinning';
+          spinProgressTrack.classList.remove('hidden');
+          resultCard.classList.add('hidden');
+          startWheelSpinAnimation(wheelState.currentSpin);
+          return;
+        }
+
+        spinProgressTrack.classList.add('hidden');
+        wheelStatusTag.textContent = wheelState.enabled ? 'BẬT' : 'TẮT';
+        wheelStatusTag.className = wheelState.enabled ? 'status-tag is-on' : 'status-tag';
+
+        if (wheelState.lastResult) {
+          const res = wheelState.lastResult;
+          document.body.setAttribute('data-wheel-state', 'result');
+          document.body.setAttribute('data-agent', res.pickedAgent || '');
+          wheelWidget.classList.add('is-result');
+          spinCaption.textContent = `Đã chốt Agent ván sau: ${String(res.pickedAgent || '').toUpperCase()}`;
+          if (wheelState.highlightAgent !== res.pickedAgent) {
+            stopSpinTimers();
+            wheelState.highlightAgent = res.pickedAgent || '';
+            const pool = getPoolItems();
+            const idx = pool.findIndex((a) => a.name.toLowerCase() === String(res.pickedAgent || '').toLowerCase());
+            if (idx >= 0) {
+              const arc = (Math.PI * 2) / pool.length;
+              applyRotorAngle((-Math.PI / 2) - (idx + 0.5) * arc);
+            }
+            drawStaticWheel(wheelState.highlightAgent);
+          }
+          wheelHub.textContent = 'LOCK';
+          resultCard.classList.remove('hidden');
+          resultAgent.textContent = String(res.pickedAgent || '').toUpperCase();
+          resultRole.textContent = res.pickedRole || 'Agent';
+          resultRole.style.borderColor = res.pickedColor || 'rgba(148, 163, 184, 0.35)';
+          resultRole.style.color = res.pickedColor || '#f8fafc';
+          resultDonor.textContent = `Đặt bởi ${res.donor} · ${res.coins} xu (${res.giftName})`;
+        } else {
+          wheelHub.textContent = 'NEXT';
+          resultCard.classList.add('hidden');
+          drawStaticWheel('');
+          spinCaption.textContent = 'Chờ đủ 50 xu / Hoa hồng để quay';
+          document.body.setAttribute('data-wheel-state', wheelState.enabled ? 'idle' : 'off');
+        }
+      }
+
+      function applyWheelSnapshot(payload) {
+        if (!payload || typeof payload !== 'object') return;
+        const poolChanged = Array.isArray(payload.activePool)
+          && JSON.stringify(payload.activePool) !== JSON.stringify(wheelState.activePool);
+        if (typeof payload.enabled === 'boolean') wheelState.enabled = payload.enabled;
+        if (typeof payload.minCoins === 'number') wheelState.minCoins = payload.minCoins;
+        if (typeof payload.progress === 'number') wheelState.progress = payload.progress;
+        if (typeof payload.target === 'number') wheelState.target = payload.target;
+        if (Array.isArray(payload.activePool)) wheelState.activePool = payload.activePool;
+        if (Array.isArray(payload.agents)) wheelState.agentsMeta = payload.agents;
+        if (Array.isArray(payload.wheelQueue)) wheelState.queue = payload.wheelQueue;
+        else if (Array.isArray(payload.queue)) wheelState.queue = payload.queue;
+        if (payload.currentSpin !== undefined) wheelState.currentSpin = payload.currentSpin;
+        if (payload.lastResult !== undefined) wheelState.lastResult = payload.lastResult;
+        if (poolChanged && !wheelState.currentSpin) drawStaticWheel(wheelState.highlightAgent);
+        renderValorantQueue();
+        renderValorantWheel();
+      }
+
+      renderSongQueue();
+      drawStaticWheel('');
+      renderValorantQueue();
+      renderValorantWheel();
+
+      // Initial HTTP sync
       fetch('/song/state')
         .then((r) => r.json())
-        .then((data) => {
-          if (data && data.ok) {
-            songState = data;
-            renderSongQueue();
-          }
-        })
+        .then((data) => { if (data && data.ok) { songState = data; renderSongQueue(); } })
         .catch(() => {});
 
+      const wheelQs = new URLSearchParams();
+      if (poolQuery) wheelQs.set('pool', poolQuery);
+      if (rolesQuery) wheelQs.set('roles', rolesQuery);
+      if (excludeQuery) wheelQs.set('exclude', excludeQuery);
+      const wheelStateUrl = '/api/overlay/valorant-wheel/state' + (wheelQs.toString() ? `?${wheelQs.toString()}` : '');
+
+      fetch(wheelStateUrl)
+        .then((r) => r.json())
+        .then((data) => { if (data && data.ok) applyWheelSnapshot(data); })
+        .catch(() => {});
+
+      // Single unified Socket.io connection for Song + Queue + Wheel + Alerts
       const socket = window.io({
         auth: { role: 'overlay' },
-        query: { role: 'overlay' },
+        query: {
+          role: 'overlay',
+          pool: poolQuery,
+          roles: rolesQuery,
+          exclude: excludeQuery,
+        },
         reconnection: true,
         reconnectionDelay: 1000,
       });
 
-      socket.on('overlay_alert', (payload) => {
-        enqueueAlert(payload);
-      });
+      socket.on('connect', () => { wheelState.socketConnected = true; });
+      socket.on('disconnect', () => { wheelState.socketConnected = false; });
+
+      socket.on('overlay_alert', enqueueAlert);
 
       socket.on('song:updateQueue', (payload) => {
         if (payload && typeof payload === 'object') {
@@ -783,6 +1770,65 @@
           renderSongQueue();
         }
       });
+
+      let songFullTimer = null;
+      socket.on('song:queueFull', (payload) => {
+        if (!songFullBanner) return;
+        songFullBanner.textContent = payload?.message || 'Hàng chờ hát tạm đầy (3/3) — vui lòng chờ lượt sau!';
+        songFullBanner.classList.remove('hidden');
+        if (songFullTimer) clearTimeout(songFullTimer);
+        songFullTimer = setTimeout(() => songFullBanner.classList.add('hidden'), 5000);
+      });
+
+      socket.on('valorant_wheel:init', applyWheelSnapshot);
+      socket.on('valorant_wheel:state', applyWheelSnapshot);
+      socket.on('wheel:updateQueue', applyWheelSnapshot);
+      socket.on('valorant_wheel:queued', (data) => {
+        if (Array.isArray(data?.queue)) wheelState.queue = data.queue;
+        renderValorantQueue();
+        renderValorantWheel();
+      });
+      socket.on('valorant_wheel:spin', (data) => {
+        if (Array.isArray(data?.queue)) wheelState.queue = data.queue;
+        if (data?.job) {
+          wheelState.currentSpin = data.job;
+          wheelState.activeSpinKey = null;
+          wheelState.showResultSpotlight = true;
+        }
+        renderValorantQueue();
+        renderValorantWheel();
+      });
+      socket.on('valorant_wheel:result', (data) => {
+        stopSpinTimers();
+        if (data?.job) wheelState.lastResult = data.job;
+        wheelState.currentSpin = null;
+        wheelState.showResultSpotlight = true;
+        renderValorantQueue();
+        renderValorantWheel();
+        scheduleResultHide();
+      });
+      socket.on('valorant_wheel:cleared', () => {
+        stopSpinTimers();
+        if (wheelState.resultHideTimer) clearTimeout(wheelState.resultHideTimer);
+        wheelState.queue = [];
+        wheelState.currentSpin = null;
+        wheelState.lastResult = null;
+        wheelState.activeSpinKey = null;
+        wheelState.highlightAgent = '';
+        wheelState.showResultSpotlight = false;
+        renderValorantQueue();
+        renderValorantWheel();
+      });
+
+      // Gentle HTTP poll fallback only if Socket.io disconnects
+      setInterval(() => {
+        if (!wheelState.socketConnected) {
+          fetch(wheelStateUrl)
+            .then((r) => r.json())
+            .then((data) => { if (data && data.ok) applyWheelSnapshot(data); })
+            .catch(() => {});
+        }
+      }, 3500);
     })();
   </script>
 </body>

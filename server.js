@@ -71,6 +71,19 @@ import {
 } from './lib/songQueue.js';
 import { createSongQueueRouter } from './routes/songQueue.js';
 import { createValorantWheelRouter } from './routes/valorantWheel.js';
+import {
+  DEFAULT_GIFTS,
+  UnknownGiftTracker,
+  isGiftTranslated,
+  mergeGiftsWithDefaults,
+  parseImportedGiftsJson,
+  resolveGiftCoins,
+  sanitizeGiftsMap,
+  translateGiftName as translateGiftNameFromDict,
+} from './lib/giftDictionary.js';
+import { ReconnectController } from './lib/reconnect.js';
+import { SessionLeaderboard } from './lib/leaderboard.js';
+import { GiftSpeechBatcher } from './lib/giftBatcher.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,37 +111,6 @@ process.on('unhandledRejection', (reason) => {
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(SFX_UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(SFX_CACHE_DIR, { recursive: true });
-
-const DEFAULT_GIFTS = {
-  byId: {
-    '5655': 'Hoa hồng',
-    '5269': 'TikTok',
-    '6064': 'Chơi hay',
-    '7934': 'Thả tim',
-    '5487': 'Bắn tim',
-  },
-  byName: {
-    Rose: 'Hoa hồng',
-    TikTok: 'TikTok',
-    GG: 'Chơi hay',
-    'Heart Me': 'Thả tim',
-    'Finger Heart': 'Bắn tim',
-    'Ice Cream Cone': 'Kem ốc quế',
-    Doughnut: 'Bánh donut',
-    Perfume: 'Nước hoa',
-    Sunglasses: 'Kính mát',
-    'Money Gun': 'Súng bắn tiền',
-    Galaxy: 'Dải ngân hà',
-    Lion: 'Sư tử',
-    'TikTok Universe': 'Vũ trụ TikTok',
-    Panda: 'Gấu trúc',
-    Confetti: 'Pháo giấy',
-    Weights: 'Tạ tay',
-    Cap: 'Mũ lưỡi trai',
-    'Singing Sushi': 'Sushi ca hát',
-    'Dragon Crown': 'Vương miện rồng',
-  },
-};
 
 const DEFAULT_CONFIG = {
   enabledEvents: {
@@ -161,27 +143,9 @@ const DEFAULT_CONFIG = {
   valorantWheelVndPerCoin: DEFAULT_VND_PER_COIN,
   valorantWheelRoles: [],
   valorantWheelExcluded: [],
+  minGiftCoinsForTts: 1,
+  giftBatchWindowSec: 3,
 };
-
-function sanitizeGiftsMap(raw) {
-  const byId = {};
-  const byName = {};
-  if (raw?.byId && typeof raw.byId === 'object') {
-    for (const [k, v] of Object.entries(raw.byId)) {
-      const cleanK = String(k || '').trim().slice(0, 60);
-      const cleanV = String(v || '').trim().slice(0, 80);
-      if (cleanK && cleanV) byId[cleanK] = cleanV;
-    }
-  }
-  if (raw?.byName && typeof raw.byName === 'object') {
-    for (const [k, v] of Object.entries(raw.byName)) {
-      const cleanK = String(k || '').trim().slice(0, 80);
-      const cleanV = String(v || '').trim().slice(0, 80);
-      if (cleanK && cleanV) byName[cleanK] = cleanV;
-    }
-  }
-  return { byId, byName };
-}
 
 function loadGiftsStore() {
   try {
@@ -267,6 +231,14 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
     valorantWheelExcluded: raw?.valorantWheelExcluded !== undefined
       ? normalizeAgentNames(raw.valorantWheelExcluded)
       : normalizeAgentNames(base.valorantWheelExcluded),
+    minGiftCoinsForTts: (() => {
+      const n = Number(raw?.minGiftCoinsForTts ?? base.minGiftCoinsForTts ?? 1);
+      return Number.isFinite(n) && n >= 1 && n <= 10000 ? Math.round(n) : 1;
+    })(),
+    giftBatchWindowSec: (() => {
+      const n = Number(raw?.giftBatchWindowSec ?? base.giftBatchWindowSec ?? 3);
+      return Number.isFinite(n) && n >= 0 && n <= 15 ? Math.round(n) : 3;
+    })(),
   };
 }
 
@@ -292,6 +264,31 @@ let activeConfig = loadConfigStore();
 let runtimeTtsApiKey = String(process.env.TTS_API_KEY || '').trim();
 let giftsDict = loadGiftsStore();
 let soundEffects = loadSoundEffectsStore(SFX_STORE_PATH);
+const unknownGiftTracker = new UnknownGiftTracker({ maxItems: 50 });
+const reconnectController = new ReconnectController({ maxRetries: 5 });
+const sessionLeaderboard = new SessionLeaderboard({
+  maxEntries: 100,
+  vndPerCoin: activeConfig.valorantWheelVndPerCoin,
+});
+const queueFullCooldowns = new Map();
+const giftSpeechBatcher = new GiftSpeechBatcher({
+  windowMs: (activeConfig.giftBatchWindowSec || 0) * 1000,
+  onFlush: ({ user, giftName, giftId, totalCount, diamondCount }) => {
+    const countPhrase = totalCount > 1 ? `${totalCount} ${giftName}` : giftName;
+    const spokenText = `Cảm ơn ${user} đã tặng ${countPhrase}!`;
+    pushLog({ type: 'gift', user, text: spokenText });
+    if (activeConfig.enabledEvents.gift) {
+      enqueueLiveSpeech({ type: 'gift', user, text: spokenText });
+    }
+    enqueueOverlayAlert({
+      type: 'gift',
+      user,
+      rawText: countPhrase,
+      spokenText,
+      meta: { giftId, giftName, repeatCount: totalCount, diamondCount },
+    });
+  },
+});
 
 const wheelManager = new ValorantWheelManager({
   enabled: activeConfig.valorantWheelEnabled,
@@ -557,15 +554,17 @@ function handleValorantWheelSpinNext(overrides = {}) {
   }
 
   const spinJob = result.job;
-  io.to('valorant_wheel_clients').emit('valorant_wheel:spin', {
+  const spinPayload = {
     job: spinJob,
     queue: wheelManager.queue,
     queueLength: result.queueLength,
     durationMs: spinJob.spinDurationMs || WHEEL_SPIN_DURATION_MS,
-  });
+  };
+  io.to('valorant_wheel_clients').emit('valorant_wheel:spin', spinPayload);
+  io.to('valorant_queue_clients').emit('valorant_wheel:spin', spinPayload);
   emitValorantWheelState();
 
-  const waitMs = (Number(spinJob.spinDurationMs) || WHEEL_SPIN_DURATION_MS) + 300;
+  const waitMs = (Number(spinJob.spinDurationMs) || WHEEL_SPIN_DURATION_MS) + 350;
   wheelSpinTimer = setTimeout(() => {
     wheelSpinTimer = null;
     const completed = wheelManager.completeSpin(spinJob.id);
@@ -577,10 +576,12 @@ function handleValorantWheelSpinNext(overrides = {}) {
       user: completed.donor,
       text: `Vòng quay chốt Agent ván sau: ${completed.pickedAgent} (${completed.pickedRole})`,
     });
-    io.to('valorant_wheel_clients').emit('valorant_wheel:result', {
+    const resPayload = {
       job: completed,
       queueLength: wheelManager.queue.length,
-    });
+    };
+    io.to('valorant_wheel_clients').emit('valorant_wheel:result', resPayload);
+    io.to('valorant_queue_clients').emit('valorant_wheel:result', resPayload);
     emitValorantWheelState();
   }, waitMs);
 
@@ -594,8 +595,15 @@ function handleValorantWheelClear() {
   }
   const cleared = wheelManager.clearQueue();
   io.to('valorant_wheel_clients').emit('valorant_wheel:cleared', { cleared });
+  io.to('valorant_queue_clients').emit('valorant_wheel:cleared', { cleared });
   emitValorantWheelState();
   return cleared;
+}
+
+function emitLeaderboardUpdate() {
+  const summary = sessionLeaderboard.getSummary(3);
+  io.emit('leaderboard:update', summary);
+  broadcastSse('all', 'leaderboard', summary);
 }
 
 function getSseSnapshot() {
@@ -621,6 +629,9 @@ function getSseSnapshot() {
     valorantWheel: getValorantWheelState(),
     songQueue: songManager.getState(),
     memberGreeting: memberTracker.getStats(),
+    reconnect: reconnectController.getStatus(),
+    leaderboard: sessionLeaderboard.getSummary(3),
+    unknownGifts: unknownGiftTracker.list(),
     webhookConfigured: false,
     soundEffects: soundEffects.map(toPublicSoundEffect),
     sfxStorage: getServerStorageInfo(SFX_UPLOADS_DIR),
@@ -840,13 +851,7 @@ function enqueueOverlayAlert({ type, user, rawText = '', spokenText, meta = {} }
 }
 
 function translateGiftName(giftId, giftName) {
-  if (giftId && giftsDict.byId[giftId]) return giftsDict.byId[giftId];
-  if (giftName && giftsDict.byName[giftName]) return giftsDict.byName[giftName];
-  const lower = String(giftName || '').trim().toLowerCase();
-  for (const [k, v] of Object.entries(giftsDict.byName)) {
-    if (k.toLowerCase() === lower) return v;
-  }
-  return giftName || 'Quà tặng';
+  return translateGiftNameFromDict(giftsDict, giftId, giftName);
 }
 
 function formatVndForSpeech(amountRaw) {
@@ -864,24 +869,54 @@ function formatVndForSpeech(amountRaw) {
 }
 
 function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftName, repeatCount, diamondCount = 0 }) {
+  const safeCount = Math.max(1, Number(repeatCount) || 1);
   const viGiftName = translateGiftName(giftId, giftName);
-  const countPhrase = repeatCount > 1 ? `${repeatCount} ${viGiftName}` : viGiftName;
-  const spokenText = `Cảm ơn ${nickname} đã tặng ${countPhrase}!`;
+  const resolvedDiamondCount = resolveGiftCoins(giftId, giftName, diamondCount);
+  const totalCoins = Math.max(0, Number(resolvedDiamondCount) || 0) * safeCount;
 
-  stats.gift += 1;
-  pushLog({ type: 'gift', user: nickname, text: spokenText });
-
-  if (activeConfig.enabledEvents.gift) {
-    enqueueLiveSpeech({ type: 'gift', user: nickname, text: spokenText });
+  // Record unknown/untranslated gifts for 1-tap addition on /setup
+  if (!isGiftTranslated(giftsDict, giftId, giftName)) {
+    const tracked = unknownGiftTracker.record({
+      giftId,
+      giftName,
+      coins: resolvedDiamondCount,
+      user: nickname,
+    });
+    if (tracked) {
+      broadcastSse('setup', 'unknown_gifts', { items: unknownGiftTracker.list() });
+    }
   }
 
-  enqueueOverlayAlert({
-    type: 'gift',
+  stats.gift += 1;
+  sessionLeaderboard.record({
+    userId: userId || uniqueId || nickname,
     user: nickname,
-    rawText: countPhrase,
-    spokenText,
-    meta: { giftId, giftName: viGiftName, repeatCount, diamondCount },
+    coins: totalCoins,
+    count: safeCount,
+    type: 'gift',
   });
+  emitLeaderboardUpdate();
+
+  // Read TTS/overlay alert only if gift meets minGiftCoinsForTts (still counts toward wheel/song/leaderboard below)
+  const minCoinsTts = Math.max(1, Number(activeConfig.minGiftCoinsForTts) || 1);
+  const shouldAnnounceGift = resolvedDiamondCount === 0 || totalCoins >= minCoinsTts || resolvedDiamondCount >= minCoinsTts;
+  if (shouldAnnounceGift) {
+    giftSpeechBatcher.push({
+      userId: userId || uniqueId || nickname,
+      user: nickname,
+      giftId: String(giftId || ''),
+      giftName: viGiftName,
+      repeatCount: safeCount,
+      diamondCount: resolvedDiamondCount,
+    });
+  } else {
+    pushLog({
+      type: 'gift',
+      user: nickname,
+      text: `Đã ghi nhận ${safeCount} ${viGiftName} (ẩn đọc TTS vì < ${minCoinsTts} xu).`,
+      status: 'filtered',
+    });
+  }
 
   // [LUỒNG A] Strict Match 3 singing gifts -> lock sender Focus for 90s
   const songReq = songManager.registerGiftRequest({
@@ -889,8 +924,8 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
     uniqueId,
     user: nickname,
     giftName: viGiftName || giftName,
-    repeatCount,
-    diamondCount,
+    repeatCount: safeCount,
+    diamondCount: resolvedDiamondCount,
   });
   // Retry matching raw English name if translated name didn't hit
   const songRes = songReq.matched
@@ -900,8 +935,8 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
         uniqueId,
         user: nickname,
         giftName,
-        repeatCount,
-        diamondCount,
+        repeatCount: safeCount,
+        diamondCount: resolvedDiamondCount,
       });
 
   if (songRes.matched) {
@@ -915,12 +950,23 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
       speakSystemEvent(songRes.ttsText, 'gift', nickname);
       emitSongQueueUpdate();
     } else if (songRes.reason === 'queue_full') {
+      const fullText = `Hàng chờ hát tạm đầy ${songRes.maxQueue}/${songRes.maxQueue}, ${nickname} vui lòng chờ lượt sau nhé!`;
       pushLog({
         type: 'system',
         label: 'SONG QUEUE',
         user: nickname,
-        text: `Hàng chờ hát đã đầy (${songRes.maxQueue}/${songRes.maxQueue}).`,
+        text: fullText,
       });
+      io.emit('song:queueFull', {
+        user: nickname,
+        count: songManager.queue.length,
+        maxQueue: songRes.maxQueue,
+        message: fullText,
+      });
+      const cooldownKey = String(userId || uniqueId || nickname).toLowerCase();
+      if (!isOnCooldown(queueFullCooldowns, cooldownKey, 20_000)) {
+        speakSystemEvent(fullText, 'gift', nickname);
+      }
     }
     return;
   }
@@ -932,7 +978,7 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
       handleValorantRoseProgress({
         donor: nickname,
         giftName: viGiftName || giftName,
-        count: Math.max(1, Number(repeatCount) || 1),
+        count: safeCount,
         source: 'tiktok_gift',
       });
     }
@@ -940,8 +986,8 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
   }
 
   // Fallback compatibility for other gifts >= 50 coins
-  const totalCoins = Math.max(0, Number(diamondCount) || 0) * Math.max(1, Number(repeatCount) || 1);
   if (activeConfig.valorantWheelEnabled && totalCoins >= 50) {
+    const countPhrase = safeCount > 1 ? `${safeCount} ${viGiftName}` : viGiftName;
     handleValorantWheelTrigger({
       donor: nickname,
       giftName: countPhrase,
@@ -962,6 +1008,13 @@ function dispatchDonateAlert({ donor, amount, message, coins = 0 }) {
   const spokenText = `${parts.join(' ')}.`;
 
   stats.donate += 1;
+  sessionLeaderboard.record({
+    user: cleanDonor,
+    coins: Number(coins) || 0,
+    vnd: Number(amount) || 0,
+    type: 'donate',
+  });
+  emitLeaderboardUpdate();
   pushLog({ type: 'donate', user: cleanDonor, text: spokenText });
 
   if (activeConfig.enabledEvents.donate) {
@@ -1195,8 +1248,12 @@ function clearPendingCombos() {
   pendingGiftCombos.clear();
 }
 
-async function disconnectTikTok() {
+async function disconnectTikTok({ intentional = true } = {}) {
+  if (intentional) {
+    reconnectController.stop();
+  }
   clearPendingCombos();
+  giftSpeechBatcher.flushAll();
   stopMemberSweepTimer();
   memberTracker.reset();
   if (tiktokConnection) {
@@ -1217,7 +1274,33 @@ async function disconnectTikTok() {
   broadcastStatus();
 }
 
-async function connectTikTok(rawUsername) {
+function scheduleTikTokAutoReconnect(username) {
+  const plan = reconnectController.schedule((attempt) => {
+    pushLog({
+      type: 'system',
+      label: 'RECONNECT',
+      text: `Đang tự động kết nối lại @${username} (lần ${attempt}/${reconnectController.maxRetries})...`,
+    });
+    connectTikTok(username, { isAutoReconnect: true }).catch((err) => {
+      pushLog({
+        type: 'system',
+        label: 'RECONNECT',
+        text: `Thử lại lần ${attempt} thất bại: ${err?.message || 'lỗi kết nối'}.`,
+      });
+      scheduleTikTokAutoReconnect(username);
+    });
+  });
+  if (plan.scheduled) {
+    pushLog({
+      type: 'system',
+      label: 'RECONNECT',
+      text: `Mất kết nối @${username}, sẽ tự kết nối lại sau ${Math.round(plan.delayMs / 1000)}s (lần ${plan.attempt}/${reconnectController.maxRetries}).`,
+    });
+    broadcastStatus();
+  }
+}
+
+async function connectTikTok(rawUsername, { isAutoReconnect = false } = {}) {
   const cleanUser = String(rawUsername || '')
     .trim()
     .replace(/^@+/, '')
@@ -1228,7 +1311,10 @@ async function connectTikTok(rawUsername) {
     throw new Error('Vui lòng nhập TikTok Username hợp lệ.');
   }
 
-  await disconnectTikTok();
+  await disconnectTikTok({ intentional: !isAutoReconnect });
+  if (!isAutoReconnect) {
+    reconnectController.resetForConnect();
+  }
 
   state.tiktokStatus = 'connecting';
   state.tiktokUsername = cleanUser;
@@ -1250,6 +1336,7 @@ async function connectTikTok(rawUsername) {
 
   conn.on(ControlEvent.CONNECTED, (connState) => {
     if (tiktokConnection !== conn) return;
+    reconnectController.onConnected();
     state.tiktokStatus = 'connected';
     state.roomId = String(connState?.roomId || '');
     state.lastError = '';
@@ -1269,6 +1356,7 @@ async function connectTikTok(rawUsername) {
       silenceWatchdog.disarm();
     }
     broadcastStatus();
+    scheduleTikTokAutoReconnect(cleanUser);
   });
 
   conn.on(ControlEvent.ERROR, (err) => {
@@ -1280,7 +1368,7 @@ async function connectTikTok(rawUsername) {
   conn.on(WebcastEvent.STREAM_END, () => {
     if (tiktokConnection !== conn) return;
     pushLog({ type: 'system', text: `Phiên LIVE @${cleanUser} đã kết thúc.` });
-    void disconnectTikTok();
+    void disconnectTikTok({ intentional: true });
   });
 
   conn.on(WebcastEvent.ROOM_USER, (data) => {
@@ -1474,6 +1562,8 @@ io.on('connection', (socket) => {
 
   if (role === 'overlay') {
     socket.join('overlay_clients');
+    socket.join('valorant_queue_clients');
+    socket.join('valorant_wheel_clients');
     socket.emit('overlay:state', {
       ok: true,
       tiktokStatus: state.tiktokStatus,
@@ -1481,7 +1571,12 @@ io.on('connection', (socket) => {
       viewerCount: state.viewerCount,
     });
     socket.emit('song:updateQueue', songManager.getState());
-    const wheelSnap = getValorantWheelState();
+    const wheelOverrides = {
+      pool: socket.handshake.query?.pool,
+      roles: socket.handshake.query?.roles,
+      exclude: socket.handshake.query?.exclude,
+    };
+    const wheelSnap = getValorantWheelState(wheelOverrides);
     socket.emit('wheel:updateQueue', {
       enabled: wheelSnap.enabled,
       progress: wheelSnap.progress,
@@ -1491,6 +1586,11 @@ io.on('connection', (socket) => {
       queueLength: wheelSnap.queueLength,
       currentSpin: wheelSnap.currentSpin,
       lastResult: wheelSnap.lastResult,
+    });
+    socket.emit('valorant_wheel:init', wheelSnap);
+    broadcastStatus();
+    socket.on('disconnect', () => {
+      setTimeout(() => broadcastStatus(), 250);
     });
     if (overlaySpeechQueue.size() > 0) {
       void processOverlayQueue();
@@ -1556,6 +1656,7 @@ io.on('connection', (socket) => {
     viewerCount: state.viewerCount,
     watchdog: silenceWatchdog.getSnapshot(),
     songQueue: songManager.getState(),
+    leaderboard: sessionLeaderboard.getSummary(3),
     wheelState: (() => {
       const snap = getValorantWheelState();
       return {
@@ -1824,6 +1925,8 @@ app.post('/api/config', (req, res) => {
     runtimeTtsApiKey = body.ttsApiKey.trim();
   }
   syncWheelConfigToManager();
+  sessionLeaderboard.setVndPerCoin(activeConfig.valorantWheelVndPerCoin);
+  giftSpeechBatcher.setWindowMs((activeConfig.giftBatchWindowSec || 0) * 1000);
   memberTracker.setMinStaySec(activeConfig.memberMinStaySec);
   scheduleLiveReminder();
   syncTeleprompterState(prevEnabled, { logChange: true });
@@ -1833,6 +1936,60 @@ app.post('/api/config', (req, res) => {
   });
   emitValorantWheelState();
   res.json({ ok: true, config: toPublicConfig() });
+});
+
+app.get('/api/config/export', (_req, res) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="support-live-backup.json"');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.send(`${JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    config: activeConfig,
+    gifts: giftsDict,
+  }, null, 2)}\n`);
+});
+
+app.post('/api/config/import', (req, res) => {
+  try {
+    const payload = req.body && typeof req.body === 'object' ? req.body : {};
+    const prevEnabled = Boolean(activeConfig.teleprompterEnabled);
+    if (payload.config && typeof payload.config === 'object') {
+      activeConfig = saveConfigStore(sanitizeConfig(payload.config, activeConfig));
+      syncWheelConfigToManager();
+      sessionLeaderboard.setVndPerCoin(activeConfig.valorantWheelVndPerCoin);
+      giftSpeechBatcher.setWindowMs((activeConfig.giftBatchWindowSec || 0) * 1000);
+      memberTracker.setMinStaySec(activeConfig.memberMinStaySec);
+      scheduleLiveReminder();
+      syncTeleprompterState(prevEnabled, { logChange: true });
+      emitValorantWheelState();
+    }
+    if (payload.gifts && typeof payload.gifts === 'object') {
+      const parsedGifts = parseImportedGiftsJson(payload.gifts);
+      giftsDict = saveGiftsStore(mergeGiftsWithDefaults(parsedGifts, giftsDict));
+      unknownGiftTracker.pruneTranslated(giftsDict);
+      broadcastSse('setup', 'unknown_gifts', { items: unknownGiftTracker.list() });
+    }
+    res.json({
+      ok: true,
+      config: toPublicConfig(),
+      gifts: giftsDict,
+      counts: {
+        byId: Object.keys(giftsDict.byId).length,
+        byName: Object.keys(giftsDict.byName).length,
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ error: err?.message || 'Không thể nhập file sao lưu.' });
+  }
+});
+
+app.get('/api/leaderboard', (_req, res) => {
+  res.json({ ok: true, ...sessionLeaderboard.getSummary(10) });
+});
+
+app.post('/api/leaderboard/reset', (_req, res) => {
+  sessionLeaderboard.reset();
+  emitLeaderboardUpdate();
+  res.json({ ok: true, ...sessionLeaderboard.getSummary(3) });
 });
 
 app.post('/api/teleprompter/toggle', (req, res) => {
@@ -1986,8 +2143,14 @@ app.post('/api/setup/valorant-wheel/test', (req, res) => {
     force: Boolean(body.force),
     source: 'setup_test',
   });
+  let spinResult = null;
+  if (result.ok && body.spinNow) {
+    spinResult = handleValorantWheelSpinNext({});
+  }
   res.json({
     ...result,
+    spinStarted: Boolean(spinResult?.ok),
+    spinJob: spinResult?.job || null,
     state: getValorantWheelState(),
   });
 });
@@ -2015,7 +2178,61 @@ app.post('/api/setup/valorant-wheel/clear', (_req, res) => {
 });
 
 app.get('/api/gifts', (_req, res) => {
-  res.json({ ok: true, gifts: giftsDict });
+  res.json({
+    ok: true,
+    gifts: giftsDict,
+    unknownGifts: unknownGiftTracker.list(),
+    counts: {
+      byId: Object.keys(giftsDict.byId).length,
+      byName: Object.keys(giftsDict.byName).length,
+    },
+  });
+});
+
+app.get('/api/gifts/export', (_req, res) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="gifts_vi.json"');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.send(`${JSON.stringify(giftsDict, null, 2)}\n`);
+});
+
+app.get('/api/gifts/unknown', (_req, res) => {
+  res.json({ ok: true, items: unknownGiftTracker.list() });
+});
+
+app.delete('/api/gifts/unknown', (_req, res) => {
+  unknownGiftTracker.clear();
+  broadcastSse('setup', 'unknown_gifts', { items: [] });
+  res.json({ ok: true, items: [] });
+});
+
+app.post('/api/gifts/import', (req, res) => {
+  try {
+    const raw = req.body?.data ?? req.body?.gifts ?? req.body;
+    const overwrite = Boolean(req.body?.overwrite);
+    const parsed = parseImportedGiftsJson(raw);
+    const next = overwrite ? parsed : {
+      byId: { ...giftsDict.byId, ...parsed.byId },
+      byName: { ...giftsDict.byName, ...parsed.byName },
+    };
+    giftsDict = saveGiftsStore(next);
+    unknownGiftTracker.pruneTranslated(giftsDict);
+    broadcastSse('setup', 'unknown_gifts', { items: unknownGiftTracker.list() });
+    res.json({
+      ok: true,
+      gifts: giftsDict,
+      unknownGifts: unknownGiftTracker.list(),
+      importedCounts: {
+        byId: Object.keys(parsed.byId).length,
+        byName: Object.keys(parsed.byName).length,
+      },
+      counts: {
+        byId: Object.keys(giftsDict.byId).length,
+        byName: Object.keys(giftsDict.byName).length,
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ error: err?.message || 'Không thể import từ điển JSON.' });
+  }
 });
 
 app.post('/api/gifts', (req, res) => {
@@ -2025,7 +2242,36 @@ app.post('/api/gifts', (req, res) => {
     return;
   }
   giftsDict = saveGiftsStore(next);
-  res.json({ ok: true, gifts: giftsDict });
+  unknownGiftTracker.pruneTranslated(giftsDict);
+  broadcastSse('setup', 'unknown_gifts', { items: unknownGiftTracker.list() });
+  res.json({
+    ok: true,
+    gifts: giftsDict,
+    unknownGifts: unknownGiftTracker.list(),
+    counts: {
+      byId: Object.keys(giftsDict.byId).length,
+      byName: Object.keys(giftsDict.byName).length,
+    },
+  });
+});
+
+app.post('/api/gifts/merge-defaults', (req, res) => {
+  const overwrite = Boolean(req.body?.overwrite);
+  const merged = overwrite
+    ? DEFAULT_GIFTS
+    : mergeGiftsWithDefaults(giftsDict, DEFAULT_GIFTS);
+  giftsDict = saveGiftsStore(merged);
+  unknownGiftTracker.pruneTranslated(giftsDict);
+  broadcastSse('setup', 'unknown_gifts', { items: unknownGiftTracker.list() });
+  res.json({
+    ok: true,
+    gifts: giftsDict,
+    unknownGifts: unknownGiftTracker.list(),
+    counts: {
+      byId: Object.keys(giftsDict.byId).length,
+      byName: Object.keys(giftsDict.byName).length,
+    },
+  });
 });
 
 app.post('/api/connect', async (req, res) => {
@@ -2110,7 +2356,7 @@ app.post('/api/test', async (req, res) => {
       spokenText = `Cảm ơn ${previewUser} đã donate 50 nghìn đồng${msg ? ` với lời nhắn: ${msg}` : ''}.`;
     } else if (type === 'gift') {
       previewUser = 'Hải Đăng';
-      const giftName = translateGiftName('5655', String(req.body?.giftName || 'Rose'));
+      const giftName = translateGiftName(String(req.body?.giftId || '').trim(), String(req.body?.giftName || 'Rose'));
       const repeatCount = Math.max(1, Number(req.body?.repeatCount) || 3);
       spokenText = `Cảm ơn ${previewUser} đã tặng ${repeatCount} ${giftName}!`;
     } else if (type === 'follow') {

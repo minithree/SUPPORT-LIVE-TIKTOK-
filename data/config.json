@@ -55,5 +55,7 @@
   "valorantWheelEnabled": false,
   "valorantWheelVndPerCoin": 350,
   "valorantWheelRoles": [],
-  "valorantWheelExcluded": []
+  "valorantWheelExcluded": [],
+  "minGiftCoinsForTts": 1,
+  "giftBatchWindowSec": 3
 }

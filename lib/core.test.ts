@@ -28,6 +28,18 @@ import {
   normalizeMemberMinStaySec,
 } from './memberGreeter.js';
 import { filterChatText, DEFAULT_BANNED_WORDS } from './textFilter.js';
+import {
+  DEFAULT_GIFTS,
+  UnknownGiftTracker,
+  isGiftTranslated,
+  mergeGiftsWithDefaults,
+  parseImportedGiftsJson,
+  resolveGiftCoins,
+  translateGiftName,
+} from './giftDictionary.js';
+import { ReconnectController } from './reconnect.js';
+import { SessionLeaderboard } from './leaderboard.js';
+import { GiftSpeechBatcher } from './giftBatcher.js';
 import { synthesizeWithFallback, getTtsFallbackOrder } from './ttsRouter.js';
 import { splitContinuousByPunctuation } from './msedgeTts.js';
 import { normalizeMyInstantsUrl, detectUploadedAudioType } from './myinstants.js';
@@ -574,5 +586,139 @@ test('ValorantWheelManager accumulates Rose/TikTok gifts to 50, preserves remain
   assert.equal(skipped.ok, true);
   assert.equal(wheel.queue.length, 1);
 });
+
+test('giftDictionary translates TikTok v3 gift IDs, names, singing aliases, coins, and merges custom overrides', () => {
+  assert.equal(Object.keys(DEFAULT_GIFTS.byId).length, 49);
+  assert.equal(Object.keys(DEFAULT_GIFTS.byName).length, 60);
+
+  // Lookup by numeric and string Webcast Gift ID
+  assert.equal(translateGiftName(DEFAULT_GIFTS, 5655, 'Rose'), 'Hoa hồng');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '5658', 'Unknown'), 'Nước hoa');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, 6369, ''), 'Khỉ đột');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '5901', 'TikTok Universe'), 'Vũ trụ TikTok');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, 7934, 'Heart Me'), 'Trái tim hâm mộ');
+
+  // Case-insensitive name lookup including event gifts (gift_id: null) and preserved singing gifts
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '', 'candy cane'), 'Kẹo gậy');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, 'test', 'dragon crown'), 'Vương miện rồng');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '', 'singing sushi'), 'Sushi ca hát');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '', 'Cap'), 'Mũ lưỡi trai');
+
+  // Fallback for unknown gift
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '999999', 'Mystery Gift'), 'Mystery Gift');
+  assert.equal(translateGiftName(DEFAULT_GIFTS, '', ''), 'Quà tặng');
+
+  // Coin fallback when TikTok omits diamondCount
+  assert.equal(resolveGiftCoins(5901, 'TikTok Universe', 0), 44999);
+  assert.equal(resolveGiftCoins('', 'Money Gun', 0), 500);
+  assert.equal(resolveGiftCoins(5655, 'Rose', 5), 5);
+  assert.equal(resolveGiftCoins('', 'Candy Cane', 0), 0);
+
+  // Merge preserves custom user override while adding missing v3 entries
+  const merged = mergeGiftsWithDefaults({ byId: { '5655': 'Hồng VIP' }, byName: { CustomGift: 'Quà riêng' } });
+  assert.equal(merged.byId['5655'], 'Hồng VIP');
+  assert.equal(merged.byId['5658'], 'Nước hoa');
+  assert.equal(merged.byName.CustomGift, 'Quà riêng');
+  assert.equal(merged.byName['Dragon Crown'], 'Vương miện rồng');
+});
+
+test('parseImportedGiftsJson supports both app format and TikTok v3/v4 format, and UnknownGiftTracker dedupes/prunes', () => {
+  const fromV4 = parseImportedGiftsJson({
+    by_id: { '9001': { en: 'Santa Hat', vi: 'Mũ Ông Già Noel', coins: 99 } },
+    by_name: { 'Snowman': { gift_id: null, vi: 'Người tuyết' } },
+    gifts: [{ gift_id: 9002, en: 'Bell', vi: 'Chuông Giáng sinh' }],
+  });
+  assert.equal(fromV4.byId['9001'], 'Mũ Ông Già Noel');
+  assert.equal(fromV4.byId['9002'], 'Chuông Giáng sinh');
+  assert.equal(fromV4.byName.Snowman, 'Người tuyết');
+  assert.equal(fromV4.byName.Bell, 'Chuông Giáng sinh');
+
+  const fromSimple = parseImportedGiftsJson({
+    byId: { '7777': 'Quà test' },
+    byName: { TestGift: 'Quà test' },
+  });
+  assert.equal(fromSimple.byId['7777'], 'Quà test');
+
+  const tracker = new UnknownGiftTracker({ maxItems: 10 });
+  tracker.record({ giftId: '9001', giftName: 'Santa Hat', coins: 99, user: 'An' });
+  tracker.record({ giftId: '9001', giftName: 'Santa Hat', coins: 99, user: 'Bình' });
+  tracker.record({ giftId: '9999', giftName: 'Mystery', coins: 10, user: 'Chi' });
+  assert.equal(tracker.list().length, 2);
+  assert.equal(tracker.list().find((i) => i.giftId === '9001')?.timesSeen, 2);
+  assert.equal(isGiftTranslated(fromV4, '9001', 'Santa Hat'), true);
+  assert.equal(tracker.pruneTranslated(fromV4), 1);
+  assert.equal(tracker.list().length, 1);
+});
+
+test('ReconnectController uses capped exponential backoff and cancels on manual stop', () => {
+  const scheduled: Array<{ fn: () => void; ms: number }> = [];
+  const rc = new ReconnectController({
+    delaysMs: [5000, 10000, 20000],
+    maxRetries: 3,
+    scheduleFn: (fn, ms) => {
+      const h = { fn, ms };
+      scheduled.push(h);
+      return h;
+    },
+    cancelFn: () => {},
+  });
+
+  let fired = 0;
+  const r1 = rc.schedule(() => { fired += 1; });
+  assert.equal(r1.scheduled, true);
+  assert.equal(r1.delayMs, 5000);
+  scheduled[0].fn();
+  assert.equal(fired, 1);
+
+  const r2 = rc.schedule(() => {});
+  assert.equal(r2.delayMs, 10000);
+  scheduled[1].fn();
+
+  const r3 = rc.schedule(() => {});
+  assert.equal(r3.delayMs, 20000);
+  scheduled[2].fn();
+
+  // Max retries reached
+  assert.equal(rc.schedule(() => {}).reason, 'max_retries_reached');
+
+  // Healthy connect resets attempts
+  rc.onConnected();
+  assert.equal(rc.attempts, 0);
+
+  // Manual stop prevents reconnect
+  rc.stop();
+  assert.equal(rc.schedule(() => {}).reason, 'manual_stop');
+});
+
+test('SessionLeaderboard ranks top 3 by coins/VND and GiftSpeechBatcher merges rapid bursts', () => {
+  const lb = new SessionLeaderboard({ vndPerCoin: 350 });
+  lb.record({ userId: 'u1', user: 'An', coins: 20, count: 20, type: 'gift' });
+  lb.record({ userId: 'u2', user: 'Bình', vnd: 70000, type: 'donate' }); // 200 coins
+  lb.record({ userId: 'u3', user: 'Chi', coins: 50, count: 1, type: 'gift' });
+  lb.record({ userId: 'u4', user: 'Dũng', coins: 5, count: 5, type: 'gift' });
+
+  const top3 = lb.getTop(3);
+  assert.deepEqual(top3.map((x) => x.user), ['Bình', 'Chi', 'An']);
+  assert.equal(top3[0].coins, 200);
+  assert.equal(lb.getSummary(3).totalCoins, 275);
+
+  const flushed: Array<{ user: string; giftName: string; totalCount: number }> = [];
+  const timers: Array<() => void> = [];
+  const batcher = new GiftSpeechBatcher({
+    windowMs: 3000,
+    onFlush: (entry) => flushed.push(entry),
+    scheduleFn: (fn) => { timers.push(fn); return timers.length - 1; },
+    cancelFn: () => {},
+  });
+
+  batcher.push({ userId: 'u1', user: 'An', giftId: '5655', giftName: 'Hoa hồng', repeatCount: 1, diamondCount: 1 });
+  batcher.push({ userId: 'u1', user: 'An', giftId: '5655', giftName: 'Hoa hồng', repeatCount: 4, diamondCount: 1 });
+  assert.equal(flushed.length, 0);
+  batcher.flushAll();
+  assert.equal(flushed.length, 1);
+  assert.equal(flushed[0].totalCount, 5);
+});
+
+
 
 

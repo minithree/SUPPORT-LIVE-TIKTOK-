@@ -1,0 +1,919 @@
+{
+  "meta": {
+    "source_language": "en",
+    "target_language": "vi",
+    "platform": "TikTok LIVE",
+    "note": "gift_id la ma ID noi bo (Webcast Gift ID) cua TikTok; cac qua su kien/khu vuc co the thay doi hoac cap nhat ID theo tung phien ban API."
+  },
+  "gifts": [
+    {
+      "gift_id": 5655,
+      "en": "Rose",
+      "vi": "Hoa hồng",
+      "coins": 1,
+      "category": "common"
+    },
+    {
+      "gift_id": 6064,
+      "en": "GG",
+      "vi": "GG",
+      "coins": 1,
+      "category": "common"
+    },
+    {
+      "gift_id": 5269,
+      "en": "TikTok",
+      "vi": "TikTok",
+      "coins": 1,
+      "category": "common"
+    },
+    {
+      "gift_id": 5827,
+      "en": "Ice Cream Cone",
+      "vi": "Kem ốc quế",
+      "coins": 1,
+      "category": "common"
+    },
+    {
+      "gift_id": 7934,
+      "en": "Heart Me",
+      "vi": "Trái tim hâm mộ",
+      "coins": 1,
+      "category": "common"
+    },
+    {
+      "gift_id": 5487,
+      "en": "Finger Heart",
+      "vi": "Tim tay",
+      "coins": 5,
+      "category": "common"
+    },
+    {
+      "gift_id": 5660,
+      "en": "Hand Wave",
+      "vi": "Vẫy tay",
+      "coins": 9,
+      "category": "common"
+    },
+    {
+      "gift_id": 5585,
+      "en": "Rosa",
+      "vi": "Hoa hồng đỏ",
+      "coins": 10,
+      "category": "common"
+    },
+    {
+      "gift_id": 6425,
+      "en": "Friendship Necklace",
+      "vi": "Vòng cổ tình bạn",
+      "coins": 10,
+      "category": "common"
+    },
+    {
+      "gift_id": 5658,
+      "en": "Perfume",
+      "vi": "Nước hoa",
+      "coins": 20,
+      "category": "common"
+    },
+    {
+      "gift_id": 5879,
+      "en": "Doughnut",
+      "vi": "Bánh donut",
+      "coins": 30,
+      "category": "common"
+    },
+    {
+      "gift_id": 5760,
+      "en": "Paper Crane",
+      "vi": "Hạc giấy",
+      "coins": 99,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5566,
+      "en": "Confetti",
+      "vi": "Pháo giấy",
+      "coins": 100,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5576,
+      "en": "Hand Hearts",
+      "vi": "Trái tim đôi",
+      "coins": 100,
+      "category": "mid"
+    },
+    {
+      "gift_id": 6267,
+      "en": "Heart Gaze",
+      "vi": "Ánh nhìn yêu thương",
+      "coins": 199,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5659,
+      "en": "Sunglasses",
+      "vi": "Kính râm",
+      "coins": 199,
+      "category": "mid"
+    },
+    {
+      "gift_id": 6070,
+      "en": "Pinch Cheek",
+      "vi": "Véo má",
+      "coins": 249,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5509,
+      "en": "Corgi",
+      "vi": "Chó Corgi",
+      "coins": 299,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5586,
+      "en": "Boxing Gloves",
+      "vi": "Găng tay đấm bốc",
+      "coins": 299,
+      "category": "mid"
+    },
+    {
+      "gift_id": null,
+      "en": "Music Album",
+      "vi": "Album nhạc",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": null,
+      "en": "Wizard Hat",
+      "vi": "Mũ phù thủy",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": null,
+      "en": "Candy Cane",
+      "vi": "Kẹo gậy",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": null,
+      "en": "Snowy Heart",
+      "vi": "Trái tim tuyết",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": null,
+      "en": "Present",
+      "vi": "Hộp quà",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": null,
+      "en": "Christmas Tree",
+      "vi": "Cây thông Noel",
+      "coins": null,
+      "category": "event"
+    },
+    {
+      "gift_id": 5998,
+      "en": "Money Gun",
+      "vi": "Súng bắn tiền",
+      "coins": 500,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5896,
+      "en": "Swan",
+      "vi": "Thiên nga",
+      "coins": 699,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5703,
+      "en": "Train",
+      "vi": "Tàu hỏa",
+      "coins": 899,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5765,
+      "en": "Travel with You",
+      "vi": "Du lịch cùng bạn",
+      "coins": 999,
+      "category": "mid"
+    },
+    {
+      "gift_id": 6097,
+      "en": "Galaxy",
+      "vi": "Dải ngân hà",
+      "coins": 1000,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5564,
+      "en": "Fireworks",
+      "vi": "Pháo hoa",
+      "coins": 1088,
+      "category": "mid"
+    },
+    {
+      "gift_id": 6093,
+      "en": "Champion",
+      "vi": "Nhà vô địch",
+      "coins": 1500,
+      "category": "mid"
+    },
+    {
+      "gift_id": 5994,
+      "en": "Whale Diving",
+      "vi": "Cá voi lặn",
+      "coins": 2150,
+      "category": "high"
+    },
+    {
+      "gift_id": 5650,
+      "en": "Motorcycle",
+      "vi": "Xe mô tô",
+      "coins": 2988,
+      "category": "high"
+    },
+    {
+      "gift_id": 5652,
+      "en": "Meteor Shower",
+      "vi": "Mưa sao băng",
+      "coins": 3000,
+      "category": "high"
+    },
+    {
+      "gift_id": 5565,
+      "en": "Ferris Wheel",
+      "vi": "Vòng đu quay",
+      "coins": 3000,
+      "category": "high"
+    },
+    {
+      "gift_id": 5587,
+      "en": "Private Jet",
+      "vi": "Phi cơ riêng",
+      "coins": 4888,
+      "category": "high"
+    },
+    {
+      "gift_id": 6104,
+      "en": "Unicorn Fantasy",
+      "vi": "Kỳ lân thần thoại",
+      "coins": 5000,
+      "category": "high"
+    },
+    {
+      "gift_id": 5651,
+      "en": "Sports Car",
+      "vi": "Siêu xe thể thao",
+      "coins": 7000,
+      "category": "high"
+    },
+    {
+      "gift_id": 5653,
+      "en": "Yacht",
+      "vi": "Du thuyền",
+      "coins": 9888,
+      "category": "high"
+    },
+    {
+      "gift_id": 6121,
+      "en": "Interstellar",
+      "vi": "Du hành liên sao",
+      "coins": 10000,
+      "category": "high"
+    },
+    {
+      "gift_id": 6089,
+      "en": "Falcon",
+      "vi": "Chim ưng",
+      "coins": 10999,
+      "category": "high"
+    },
+    {
+      "gift_id": 5704,
+      "en": "Planet",
+      "vi": "Hành tinh",
+      "coins": 15000,
+      "category": "high"
+    },
+    {
+      "gift_id": 5705,
+      "en": "Castle Fantasy",
+      "vi": "Lâu đài thần tiên",
+      "coins": 20000,
+      "category": "high"
+    },
+    {
+      "gift_id": 6246,
+      "en": "TikTok Shuttle",
+      "vi": "Tàu con thoi TikTok",
+      "coins": 20000,
+      "category": "high"
+    },
+    {
+      "gift_id": 6432,
+      "en": "Adam's Dream",
+      "vi": "Giấc mơ của Adam",
+      "coins": 25999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6270,
+      "en": "Phoenix",
+      "vi": "Phượng hoàng",
+      "coins": 25999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6271,
+      "en": "Dragon Flame",
+      "vi": "Ngọn lửa rồng",
+      "coins": 26999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6247,
+      "en": "Golden Sports Car",
+      "vi": "Siêu xe thể thao vàng",
+      "coins": 29999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 5654,
+      "en": "Lion",
+      "vi": "Sư tử",
+      "coins": 29999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6369,
+      "en": "Gorilla",
+      "vi": "Khỉ đột",
+      "coins": 30000,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6433,
+      "en": "Leon & Lion",
+      "vi": "Leon và Sư tử",
+      "coins": 34000,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6248,
+      "en": "TikTok Stars",
+      "vi": "Ngôi sao TikTok",
+      "coins": 39999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 6434,
+      "en": "Thunder Falcon",
+      "vi": "Chim ưng sấm sét",
+      "coins": 39999,
+      "category": "luxury"
+    },
+    {
+      "gift_id": 5901,
+      "en": "TikTok Universe",
+      "vi": "Vũ trụ TikTok",
+      "coins": 44999,
+      "category": "luxury"
+    }
+  ],
+  "by_id": {
+    "5655": {
+      "en": "Rose",
+      "vi": "Hoa hồng",
+      "coins": 1
+    },
+    "6064": {
+      "en": "GG",
+      "vi": "GG",
+      "coins": 1
+    },
+    "5269": {
+      "en": "TikTok",
+      "vi": "TikTok",
+      "coins": 1
+    },
+    "5827": {
+      "en": "Ice Cream Cone",
+      "vi": "Kem ốc quế",
+      "coins": 1
+    },
+    "7934": {
+      "en": "Heart Me",
+      "vi": "Trái tim hâm mộ",
+      "coins": 1
+    },
+    "5487": {
+      "en": "Finger Heart",
+      "vi": "Tim tay",
+      "coins": 5
+    },
+    "5660": {
+      "en": "Hand Wave",
+      "vi": "Vẫy tay",
+      "coins": 9
+    },
+    "5585": {
+      "en": "Rosa",
+      "vi": "Hoa hồng đỏ",
+      "coins": 10
+    },
+    "6425": {
+      "en": "Friendship Necklace",
+      "vi": "Vòng cổ tình bạn",
+      "coins": 10
+    },
+    "5658": {
+      "en": "Perfume",
+      "vi": "Nước hoa",
+      "coins": 20
+    },
+    "5879": {
+      "en": "Doughnut",
+      "vi": "Bánh donut",
+      "coins": 30
+    },
+    "5760": {
+      "en": "Paper Crane",
+      "vi": "Hạc giấy",
+      "coins": 99
+    },
+    "5566": {
+      "en": "Confetti",
+      "vi": "Pháo giấy",
+      "coins": 100
+    },
+    "5576": {
+      "en": "Hand Hearts",
+      "vi": "Trái tim đôi",
+      "coins": 100
+    },
+    "6267": {
+      "en": "Heart Gaze",
+      "vi": "Ánh nhìn yêu thương",
+      "coins": 199
+    },
+    "5659": {
+      "en": "Sunglasses",
+      "vi": "Kính râm",
+      "coins": 199
+    },
+    "6070": {
+      "en": "Pinch Cheek",
+      "vi": "Véo má",
+      "coins": 249
+    },
+    "5509": {
+      "en": "Corgi",
+      "vi": "Chó Corgi",
+      "coins": 299
+    },
+    "5586": {
+      "en": "Boxing Gloves",
+      "vi": "Găng tay đấm bốc",
+      "coins": 299
+    },
+    "5998": {
+      "en": "Money Gun",
+      "vi": "Súng bắn tiền",
+      "coins": 500
+    },
+    "5896": {
+      "en": "Swan",
+      "vi": "Thiên nga",
+      "coins": 699
+    },
+    "5703": {
+      "en": "Train",
+      "vi": "Tàu hỏa",
+      "coins": 899
+    },
+    "5765": {
+      "en": "Travel with You",
+      "vi": "Du lịch cùng bạn",
+      "coins": 999
+    },
+    "6097": {
+      "en": "Galaxy",
+      "vi": "Dải ngân hà",
+      "coins": 1000
+    },
+    "5564": {
+      "en": "Fireworks",
+      "vi": "Pháo hoa",
+      "coins": 1088
+    },
+    "6093": {
+      "en": "Champion",
+      "vi": "Nhà vô địch",
+      "coins": 1500
+    },
+    "5994": {
+      "en": "Whale Diving",
+      "vi": "Cá voi lặn",
+      "coins": 2150
+    },
+    "5650": {
+      "en": "Motorcycle",
+      "vi": "Xe mô tô",
+      "coins": 2988
+    },
+    "5652": {
+      "en": "Meteor Shower",
+      "vi": "Mưa sao băng",
+      "coins": 3000
+    },
+    "5565": {
+      "en": "Ferris Wheel",
+      "vi": "Vòng đu quay",
+      "coins": 3000
+    },
+    "5587": {
+      "en": "Private Jet",
+      "vi": "Phi cơ riêng",
+      "coins": 4888
+    },
+    "6104": {
+      "en": "Unicorn Fantasy",
+      "vi": "Kỳ lân thần thoại",
+      "coins": 5000
+    },
+    "5651": {
+      "en": "Sports Car",
+      "vi": "Siêu xe thể thao",
+      "coins": 7000
+    },
+    "5653": {
+      "en": "Yacht",
+      "vi": "Du thuyền",
+      "coins": 9888
+    },
+    "6121": {
+      "en": "Interstellar",
+      "vi": "Du hành liên sao",
+      "coins": 10000
+    },
+    "6089": {
+      "en": "Falcon",
+      "vi": "Chim ưng",
+      "coins": 10999
+    },
+    "5704": {
+      "en": "Planet",
+      "vi": "Hành tinh",
+      "coins": 15000
+    },
+    "5705": {
+      "en": "Castle Fantasy",
+      "vi": "Lâu đài thần tiên",
+      "coins": 20000
+    },
+    "6246": {
+      "en": "TikTok Shuttle",
+      "vi": "Tàu con thoi TikTok",
+      "coins": 20000
+    },
+    "6432": {
+      "en": "Adam's Dream",
+      "vi": "Giấc mơ của Adam",
+      "coins": 25999
+    },
+    "6270": {
+      "en": "Phoenix",
+      "vi": "Phượng hoàng",
+      "coins": 25999
+    },
+    "6271": {
+      "en": "Dragon Flame",
+      "vi": "Ngọn lửa rồng",
+      "coins": 26999
+    },
+    "6247": {
+      "en": "Golden Sports Car",
+      "vi": "Siêu xe thể thao vàng",
+      "coins": 29999
+    },
+    "5654": {
+      "en": "Lion",
+      "vi": "Sư tử",
+      "coins": 29999
+    },
+    "6369": {
+      "en": "Gorilla",
+      "vi": "Khỉ đột",
+      "coins": 30000
+    },
+    "6433": {
+      "en": "Leon & Lion",
+      "vi": "Leon và Sư tử",
+      "coins": 34000
+    },
+    "6248": {
+      "en": "TikTok Stars",
+      "vi": "Ngôi sao TikTok",
+      "coins": 39999
+    },
+    "6434": {
+      "en": "Thunder Falcon",
+      "vi": "Chim ưng sấm sét",
+      "coins": 39999
+    },
+    "5901": {
+      "en": "TikTok Universe",
+      "vi": "Vũ trụ TikTok",
+      "coins": 44999
+    }
+  },
+  "by_name": {
+    "Rose": {
+      "gift_id": 5655,
+      "vi": "Hoa hồng",
+      "coins": 1
+    },
+    "GG": {
+      "gift_id": 6064,
+      "vi": "GG",
+      "coins": 1
+    },
+    "TikTok": {
+      "gift_id": 5269,
+      "vi": "TikTok",
+      "coins": 1
+    },
+    "Ice Cream Cone": {
+      "gift_id": 5827,
+      "vi": "Kem ốc quế",
+      "coins": 1
+    },
+    "Heart Me": {
+      "gift_id": 7934,
+      "vi": "Trái tim hâm mộ",
+      "coins": 1
+    },
+    "Finger Heart": {
+      "gift_id": 5487,
+      "vi": "Tim tay",
+      "coins": 5
+    },
+    "Hand Wave": {
+      "gift_id": 5660,
+      "vi": "Vẫy tay",
+      "coins": 9
+    },
+    "Rosa": {
+      "gift_id": 5585,
+      "vi": "Hoa hồng đỏ",
+      "coins": 10
+    },
+    "Friendship Necklace": {
+      "gift_id": 6425,
+      "vi": "Vòng cổ tình bạn",
+      "coins": 10
+    },
+    "Perfume": {
+      "gift_id": 5658,
+      "vi": "Nước hoa",
+      "coins": 20
+    },
+    "Doughnut": {
+      "gift_id": 5879,
+      "vi": "Bánh donut",
+      "coins": 30
+    },
+    "Paper Crane": {
+      "gift_id": 5760,
+      "vi": "Hạc giấy",
+      "coins": 99
+    },
+    "Confetti": {
+      "gift_id": 5566,
+      "vi": "Pháo giấy",
+      "coins": 100
+    },
+    "Hand Hearts": {
+      "gift_id": 5576,
+      "vi": "Trái tim đôi",
+      "coins": 100
+    },
+    "Heart Gaze": {
+      "gift_id": 6267,
+      "vi": "Ánh nhìn yêu thương",
+      "coins": 199
+    },
+    "Sunglasses": {
+      "gift_id": 5659,
+      "vi": "Kính râm",
+      "coins": 199
+    },
+    "Pinch Cheek": {
+      "gift_id": 6070,
+      "vi": "Véo má",
+      "coins": 249
+    },
+    "Corgi": {
+      "gift_id": 5509,
+      "vi": "Chó Corgi",
+      "coins": 299
+    },
+    "Boxing Gloves": {
+      "gift_id": 5586,
+      "vi": "Găng tay đấm bốc",
+      "coins": 299
+    },
+    "Music Album": {
+      "gift_id": null,
+      "vi": "Album nhạc",
+      "coins": null
+    },
+    "Wizard Hat": {
+      "gift_id": null,
+      "vi": "Mũ phù thủy",
+      "coins": null
+    },
+    "Candy Cane": {
+      "gift_id": null,
+      "vi": "Kẹo gậy",
+      "coins": null
+    },
+    "Snowy Heart": {
+      "gift_id": null,
+      "vi": "Trái tim tuyết",
+      "coins": null
+    },
+    "Present": {
+      "gift_id": null,
+      "vi": "Hộp quà",
+      "coins": null
+    },
+    "Christmas Tree": {
+      "gift_id": null,
+      "vi": "Cây thông Noel",
+      "coins": null
+    },
+    "Money Gun": {
+      "gift_id": 5998,
+      "vi": "Súng bắn tiền",
+      "coins": 500
+    },
+    "Swan": {
+      "gift_id": 5896,
+      "vi": "Thiên nga",
+      "coins": 699
+    },
+    "Train": {
+      "gift_id": 5703,
+      "vi": "Tàu hỏa",
+      "coins": 899
+    },
+    "Travel with You": {
+      "gift_id": 5765,
+      "vi": "Du lịch cùng bạn",
+      "coins": 999
+    },
+    "Galaxy": {
+      "gift_id": 6097,
+      "vi": "Dải ngân hà",
+      "coins": 1000
+    },
+    "Fireworks": {
+      "gift_id": 5564,
+      "vi": "Pháo hoa",
+      "coins": 1088
+    },
+    "Champion": {
+      "gift_id": 6093,
+      "vi": "Nhà vô địch",
+      "coins": 1500
+    },
+    "Whale Diving": {
+      "gift_id": 5994,
+      "vi": "Cá voi lặn",
+      "coins": 2150
+    },
+    "Motorcycle": {
+      "gift_id": 5650,
+      "vi": "Xe mô tô",
+      "coins": 2988
+    },
+    "Meteor Shower": {
+      "gift_id": 5652,
+      "vi": "Mưa sao băng",
+      "coins": 3000
+    },
+    "Ferris Wheel": {
+      "gift_id": 5565,
+      "vi": "Vòng đu quay",
+      "coins": 3000
+    },
+    "Private Jet": {
+      "gift_id": 5587,
+      "vi": "Phi cơ riêng",
+      "coins": 4888
+    },
+    "Unicorn Fantasy": {
+      "gift_id": 6104,
+      "vi": "Kỳ lân thần thoại",
+      "coins": 5000
+    },
+    "Sports Car": {
+      "gift_id": 5651,
+      "vi": "Siêu xe thể thao",
+      "coins": 7000
+    },
+    "Yacht": {
+      "gift_id": 5653,
+      "vi": "Du thuyền",
+      "coins": 9888
+    },
+    "Interstellar": {
+      "gift_id": 6121,
+      "vi": "Du hành liên sao",
+      "coins": 10000
+    },
+    "Falcon": {
+      "gift_id": 6089,
+      "vi": "Chim ưng",
+      "coins": 10999
+    },
+    "Planet": {
+      "gift_id": 5704,
+      "vi": "Hành tinh",
+      "coins": 15000
+    },
+    "Castle Fantasy": {
+      "gift_id": 5705,
+      "vi": "Lâu đài thần tiên",
+      "coins": 20000
+    },
+    "TikTok Shuttle": {
+      "gift_id": 6246,
+      "vi": "Tàu con thoi TikTok",
+      "coins": 20000
+    },
+    "Adam's Dream": {
+      "gift_id": 6432,
+      "vi": "Giấc mơ của Adam",
+      "coins": 25999
+    },
+    "Phoenix": {
+      "gift_id": 6270,
+      "vi": "Phượng hoàng",
+      "coins": 25999
+    },
+    "Dragon Flame": {
+      "gift_id": 6271,
+      "vi": "Ngọn lửa rồng",
+      "coins": 26999
+    },
+    "Golden Sports Car": {
+      "gift_id": 6247,
+      "vi": "Siêu xe thể thao vàng",
+      "coins": 29999
+    },
+    "Lion": {
+      "gift_id": 5654,
+      "vi": "Sư tử",
+      "coins": 29999
+    },
+    "Gorilla": {
+      "gift_id": 6369,
+      "vi": "Khỉ đột",
+      "coins": 30000
+    },
+    "Leon & Lion": {
+      "gift_id": 6433,
+      "vi": "Leon và Sư tử",
+      "coins": 34000
+    },
+    "TikTok Stars": {
+      "gift_id": 6248,
+      "vi": "Ngôi sao TikTok",
+      "coins": 39999
+    },
+    "Thunder Falcon": {
+      "gift_id": 6434,
+      "vi": "Chim ưng sấm sét",
+      "coins": 39999
+    },
+    "TikTok Universe": {
+      "gift_id": 5901,
+      "vi": "Vũ trụ TikTok",
+      "coins": 44999
+    }
+  }
+}

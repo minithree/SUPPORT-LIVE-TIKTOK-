@@ -693,7 +693,12 @@
         <section class="panel" aria-labelledby="config-heading">
           <div class="panel-header">
             <h2 id="config-heading" class="panel-title">Tính năng, TTS tiếng Việt & Bộ lọc</h2>
-            <button id="btn-save-config" type="button" class="btn btn-sm btn-primary">Lưu cấu hình</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="/api/config/export" download="support-live-backup.json" class="btn btn-sm">Sao lưu JSON</a>
+              <button id="btn-import-backup" type="button" class="btn btn-sm">Khôi phục JSON</button>
+              <input id="input-backup-file" type="file" accept=".json,application/json" class="hidden" />
+              <button id="btn-save-config" type="button" class="btn btn-sm btn-primary">Lưu cấu hình</button>
+            </div>
           </div>
 
           <div class="toggle-list">
@@ -852,6 +857,17 @@
               <input id="input-reminder-interval" class="input" type="number" min="5" max="120" step="5" value="10" />
             </div>
           </div>
+          <div class="two-col" style="margin-top: 12px;">
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-min-gift-coins-tts">Xu tối thiểu mới đọc TTS quà</label>
+              <input id="input-min-gift-coins-tts" class="input mono" type="number" min="1" max="10000" step="1" value="1" />
+            </div>
+            <div class="field-group" style="margin-bottom: 0;">
+              <label class="field-label" for="input-gift-batch-sec">Gộp đọc quà lặp (giây, 0 = tắt)</label>
+              <input id="input-gift-batch-sec" class="input mono" type="number" min="0" max="15" step="1" value="3" />
+            </div>
+          </div>
+          <p class="panel-meta" style="margin: 8px 0 12px;">Mẹo Railway: gắn Volume vào <span class="mono">/app/data</span> để giữ cấu hình, từ điển và SFX qua mỗi lần redeploy.</p>
           <div class="field-group">
             <label class="field-label" for="input-reminder-text">Nội dung nhắc live</label>
             <input id="input-reminder-text" class="input" type="text" value="Nhắc mọi người thả tim và chia sẻ live nhé. Hãy ủng hộ bằng cách follow kênh!" />
@@ -976,6 +992,7 @@
             <button id="btn-wheel-clear" type="button" class="btn btn-sm btn-danger">Xóa hàng đợi Wheel</button>
             <button id="btn-wheel-test-49" type="button" class="btn btn-sm">Test 49 xu</button>
             <button id="btn-wheel-test-50" type="button" class="btn btn-sm">Test 50 xu</button>
+            <button id="btn-wheel-test-spin" type="button" class="btn btn-sm btn-primary" style="grid-column: 1 / -1;">Test &amp; Quay ngay</button>
           </div>
 
           <div id="wheel-queue-list" class="storage-box" style="margin-bottom: 12px;" aria-live="polite">
@@ -983,12 +1000,12 @@
           </div>
 
           <div class="field-group" style="margin-bottom: 0;">
-            <label class="field-label" for="input-wheel-obs-url">OBS Browser Source URL (Vòng quay &amp; Queue)</label>
+            <label class="field-label" for="input-wheel-obs-url">Link OBS đồng bộ duy nhất (Bảng giá hát + Hàng chờ + Vòng quay Agent)</label>
             <div class="input-row">
-              <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS Vòng quay VALORANT" />
+              <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS đồng bộ tất cả Overlay" />
               <button id="btn-copy-wheel-url" type="button" class="btn btn-sm btn-sky">Sao chép URL</button>
             </div>
-            <p class="panel-meta">Overlay Hàng chờ riêng (Noel): <a href="/valorant-queue.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-queue.html</a> · Webhook Zypage: <span class="mono">POST /webhook/zypage</span></p>
+            <p class="panel-meta">Thêm 1 Browser Source duy nhất là đủ (1920×1080). Tùy chọn: <span class="mono">?hide=song</span>, <span class="mono">?hide=queue</span>, <span class="mono">?hide=wheel</span>, <span class="mono">?showWheel=1</span> · Hoặc tách riêng: <a href="/valorant-wheel.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-wheel</a> · <a href="/valorant-queue.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-queue</a></p>
           </div>
 
           <div id="wheel-feedback" class="notice hidden" role="status"></div>
@@ -1022,47 +1039,14 @@
           </div>
         </section>
 
-        <section id="gift-dictionary" class="panel" aria-labelledby="dict-heading">
+        <section id="session-leaderboard" class="panel" aria-labelledby="lb-heading">
           <div class="panel-header">
-            <h2 id="dict-heading" class="panel-title">Từ điển Việt hóa quà (gifts_vi.json)</h2>
-            <button id="btn-save-gifts" type="button" class="btn btn-sm btn-primary">Lưu từ điển</button>
+            <h2 id="lb-heading" class="panel-title">Top 3 ủng hộ phiên live</h2>
+            <button id="btn-reset-leaderboard" type="button" class="btn btn-sm btn-danger">Reset bảng</button>
           </div>
-
-          <div class="dict-toolbar">
-            <div class="segmented" role="tablist" aria-label="Chế độ ánh xạ quà">
-              <button type="button" class="seg-btn" role="tab" aria-selected="true" data-dict-scope="byName">Theo tên (byName)</button>
-              <button type="button" class="seg-btn" role="tab" aria-selected="false" data-dict-scope="byId">Theo mã ID (byId)</button>
-            </div>
-            <input id="input-gift-search" type="search" class="input" style="max-width: 240px;" placeholder="Tìm tên hoặc mã quà..." aria-label="Tìm kiếm quà tặng" />
+          <div id="setup-leaderboard-list" class="storage-box">
+            <div class="storage-meta">Chưa có quà tặng hoặc donate nào trong phiên này.</div>
           </div>
-
-          <form id="form-add-gift" class="two-col" style="margin-bottom: 14px;">
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-gift-key">Tên tiếng Anh hoặc Gift ID</label>
-              <input id="input-gift-key" type="text" class="input" placeholder="vd: Rose hoặc 5655" required />
-            </div>
-            <div class="field-group" style="margin-bottom: 0;">
-              <label class="field-label" for="input-gift-vi">Tên tiếng Việt đọc lên loa</label>
-              <div class="input-row">
-                <input id="input-gift-vi" type="text" class="input" placeholder="vd: Hoa hồng" required />
-                <button type="submit" class="btn btn-sky">Thêm</button>
-              </div>
-            </div>
-          </form>
-
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Khóa (English / ID)</th>
-                  <th>Tên tiếng Việt</th>
-                  <th style="width: 90px; text-align: right;">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody id="gift-table-body"></tbody>
-            </table>
-          </div>
-          <div id="gifts-feedback" class="notice hidden" role="status"></div>
         </section>
 
         <section id="webhook-guide" class="panel" aria-labelledby="webhook-heading">
@@ -1088,8 +1072,6 @@
       const setupState = {
         logs: [],
         logFilter: 'all',
-        dictScope: 'byName',
-        gifts: { byId: {}, byName: {} },
         soundEffects: [],
         sfxStorage: null,
         sfxMode: 'link',
@@ -1145,6 +1127,10 @@
         toggleLiveReminder: document.getElementById('toggle-live-reminder'),
         toggleTeleprompterEnabled: document.getElementById('toggle-teleprompter-enabled'),
         inputMemberMinStay: document.getElementById('input-member-min-stay'),
+        inputMinGiftCoinsTts: document.getElementById('input-min-gift-coins-tts'),
+        inputGiftBatchSec: document.getElementById('input-gift-batch-sec'),
+        btnImportBackup: document.getElementById('btn-import-backup'),
+        inputBackupFile: document.getElementById('input-backup-file'),
         memberGreetingDesc: document.getElementById('member-greeting-desc'),
         inputReminderInterval: document.getElementById('input-reminder-interval'),
         inputReminderText: document.getElementById('input-reminder-text'),
@@ -1170,13 +1156,8 @@
         btnClearQueue: document.getElementById('btn-clear-queue'),
         speakingBanner: document.getElementById('speaking-banner'),
         logFeedList: document.getElementById('log-feed-list'),
-        btnSaveGifts: document.getElementById('btn-save-gifts'),
-        inputGiftSearch: document.getElementById('input-gift-search'),
-        formAddGift: document.getElementById('form-add-gift'),
-        inputGiftKey: document.getElementById('input-gift-key'),
-        inputGiftVi: document.getElementById('input-gift-vi'),
-        giftTableBody: document.getElementById('gift-table-body'),
-        giftsFeedback: document.getElementById('gifts-feedback'),
+        btnResetLeaderboard: document.getElementById('btn-reset-leaderboard'),
+        setupLeaderboardList: document.getElementById('setup-leaderboard-list'),
         webhookStatusLabel: document.getElementById('webhook-status-label'),
         inputWebhookUrl: document.getElementById('input-webhook-url'),
         btnCopyWebhook: document.getElementById('btn-copy-webhook'),
@@ -1190,6 +1171,7 @@
         btnWheelClear: document.getElementById('btn-wheel-clear'),
         btnWheelTest49: document.getElementById('btn-wheel-test-49'),
         btnWheelTest50: document.getElementById('btn-wheel-test-50'),
+        btnWheelTestSpin: document.getElementById('btn-wheel-test-spin'),
         wheelQueueList: document.getElementById('wheel-queue-list'),
         inputWheelObsUrl: document.getElementById('input-wheel-obs-url'),
         btnCopyWheelUrl: document.getElementById('btn-copy-wheel-url'),
@@ -1648,63 +1630,10 @@
         }
       }
 
-      function renderGiftsTable() {
-        const map = setupState.gifts[setupState.dictScope] || {};
-        const query = el.inputGiftSearch.value.trim().toLowerCase();
-        const entries = Object.entries(map).filter(([k, v]) => {
-          if (!query) return true;
-          return k.toLowerCase().includes(query) || String(v).toLowerCase().includes(query);
-        });
-
-        el.giftTableBody.innerHTML = '';
-        if (entries.length === 0) {
-          const tr = document.createElement('tr');
-          const td = document.createElement('td');
-          td.colSpan = 3;
-          td.style.textAlign = 'center';
-          td.style.padding = '24px';
-          td.style.color = 'var(--text-secondary)';
-          td.textContent = 'Không tìm thấy mục quà nào phù hợp.';
-          tr.appendChild(td);
-          el.giftTableBody.appendChild(tr);
-          return;
-        }
-
-        for (const [key, val] of entries) {
-          const tr = document.createElement('tr');
-
-          const tdKey = document.createElement('td');
-          tdKey.className = 'mono';
-          tdKey.textContent = key;
-
-          const tdVal = document.createElement('td');
-          tdVal.textContent = val;
-
-          const tdAct = document.createElement('td');
-          tdAct.style.textAlign = 'right';
-          const delBtn = document.createElement('button');
-          delBtn.type = 'button';
-          delBtn.className = 'btn btn-sm btn-danger';
-          delBtn.textContent = 'Xóa';
-          delBtn.setAttribute('aria-label', 'Xóa quà ' + key);
-          delBtn.addEventListener('click', () => {
-            delete setupState.gifts[setupState.dictScope][key];
-            renderGiftsTable();
-          });
-          tdAct.appendChild(delBtn);
-
-          tr.appendChild(tdKey);
-          tr.appendChild(tdVal);
-          tr.appendChild(tdAct);
-          el.giftTableBody.appendChild(tr);
-        }
-      }
-
       async function loadInitialConfigAndGifts() {
         try {
-          const [cfgRes, giftsRes, sfxRes] = await Promise.all([
+          const [cfgRes, sfxRes] = await Promise.all([
             apiFetch('/api/config'),
-            apiFetch('/api/gifts'),
             apiFetch('/api/sfx'),
           ]);
           const cfg = cfgRes.config;
@@ -1720,6 +1649,12 @@
             }
             if (el.inputMemberMinStay) {
               el.inputMemberMinStay.value = String(cfg.memberMinStaySec || 10);
+            }
+            if (el.inputMinGiftCoinsTts) {
+              el.inputMinGiftCoinsTts.value = String(cfg.minGiftCoinsForTts || 1);
+            }
+            if (el.inputGiftBatchSec) {
+              el.inputGiftBatchSec.value = String(cfg.giftBatchWindowSec ?? 3);
             }
             if (el.memberGreetingDesc) {
               el.memberGreetingDesc.textContent =
@@ -1760,10 +1695,6 @@
             el.textareaBannedWords.value = Array.isArray(cfg.bannedWords)
               ? cfg.bannedWords.join(', ')
               : '';
-          }
-          if (giftsRes.gifts) {
-            setupState.gifts = giftsRes.gifts;
-            renderGiftsTable();
           }
           if (Array.isArray(sfxRes.items)) {
             setupState.soundEffects = sfxRes.items;
@@ -1863,7 +1794,7 @@
           '  -H "Content-Type: application/json" \\\n' +
           '  -d \'{"donor":"Hoàng Nam","amount":50000,"message":"Chúc live đông khách!"}\'';
         if (el.inputWheelObsUrl) {
-          el.inputWheelObsUrl.value = window.location.origin + '/valorant-wheel';
+          el.inputWheelObsUrl.value = window.location.origin + '/overlay.html';
         }
       }
 
@@ -1898,6 +1829,9 @@
           if (data.valorantWheel) {
             renderValorantWheelState(data.valorantWheel);
           }
+          if (data.leaderboard) {
+            renderSetupLeaderboard(data.leaderboard);
+          }
           renderSummary();
         });
 
@@ -1917,7 +1851,14 @@
           if (snap.valorantWheel) {
             renderValorantWheelState(snap.valorantWheel);
           }
+          if (snap.leaderboard) {
+            renderSetupLeaderboard(snap.leaderboard);
+          }
           renderSummary();
+        });
+
+        source.addEventListener('leaderboard', (ev) => {
+          renderSetupLeaderboard(JSON.parse(ev.data));
         });
 
         source.addEventListener('sfx_list', (ev) => {
@@ -1994,6 +1935,8 @@
             ttsSpeed: Number(el.rangeTtsSpeed.value),
             maxCommentLength: Number(el.rangeMaxComment.value),
             memberMinStaySec: Number(el.inputMemberMinStay?.value) || 10,
+            minGiftCoinsForTts: Number(el.inputMinGiftCoinsTts?.value) || 1,
+            giftBatchWindowSec: Math.max(0, Math.min(15, Number(el.inputGiftBatchSec?.value ?? 3))),
             liveReminderIntervalMin: Number(el.inputReminderInterval.value) || 10,
             liveReminderText: el.inputReminderText.value.trim(),
             readUsername: el.selectReadUsername.value === 'true',
@@ -2114,45 +2057,6 @@
           renderLogs();
         });
       }
-
-      for (const tab of document.querySelectorAll('[data-dict-scope]')) {
-        tab.addEventListener('click', () => {
-          for (const t of document.querySelectorAll('[data-dict-scope]')) {
-            t.setAttribute('aria-selected', 'false');
-          }
-          tab.setAttribute('aria-selected', 'true');
-          setupState.dictScope = tab.getAttribute('data-dict-scope') || 'byName';
-          renderGiftsTable();
-        });
-      }
-
-      el.inputGiftSearch.addEventListener('input', renderGiftsTable);
-
-      el.formAddGift.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const key = el.inputGiftKey.value.trim();
-        const vi = el.inputGiftVi.value.trim();
-        if (!key || !vi) return;
-        setupState.gifts[setupState.dictScope][key] = vi;
-        el.inputGiftKey.value = '';
-        el.inputGiftVi.value = '';
-        renderGiftsTable();
-      });
-
-      el.btnSaveGifts.addEventListener('click', async () => {
-        hideNotice(el.giftsFeedback);
-        try {
-          const res = await apiFetch('/api/gifts', {
-            method: 'POST',
-            body: JSON.stringify({ gifts: setupState.gifts }),
-          });
-          setupState.gifts = res.gifts;
-          renderGiftsTable();
-          showNotice(el.giftsFeedback, 'Đã lưu từ điển quà tặng vào gifts_vi.json.', 'ok');
-        } catch (err) {
-          showNotice(el.giftsFeedback, err.message, 'err');
-        }
-      });
 
       el.btnCopyWebhook.addEventListener('click', async () => {
         try {
@@ -2423,6 +2327,85 @@
 
       if (el.btnWheelTest49) el.btnWheelTest49.addEventListener('click', () => runWheelTestCoins(49));
       if (el.btnWheelTest50) el.btnWheelTest50.addEventListener('click', () => runWheelTestCoins(50));
+      if (el.btnWheelTestSpin) {
+        el.btnWheelTestSpin.addEventListener('click', async () => {
+          hideNotice(el.wheelFeedback);
+          try {
+            const res = await apiFetch('/api/setup/valorant-wheel/test', {
+              method: 'POST',
+              body: JSON.stringify({ donor: 'Test Spin', giftName: 'Test Quay Ngay', coins: 50, force: true, spinNow: true }),
+            });
+            if (res.state) renderValorantWheelState(res.state);
+            showNotice(
+              el.wheelFeedback,
+              res.spinStarted
+                ? 'Đã thêm lượt & bắt đầu quay Agent (' + (res.spinJob?.pickedAgent || '') + '). Mở /overlay.html để xem đồng bộ!'
+                : 'Đã thêm lượt nhưng chưa quay được (' + (res.reason || 'đang có lượt quay khác') + ').',
+              res.spinStarted ? 'ok' : 'info'
+            );
+          } catch (err) {
+            showNotice(el.wheelFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      function renderSetupLeaderboard(summary) {
+        if (!el.setupLeaderboardList) return;
+        const list = Array.isArray(summary?.top) ? summary.top : [];
+        el.setupLeaderboardList.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'storage-meta';
+          empty.textContent = 'Chưa có quà tặng hoặc donate nào trong phiên này.';
+          el.setupLeaderboardList.appendChild(empty);
+          return;
+        }
+        const medals = ['🥇', '🥈', '🥉'];
+        list.slice(0, 3).forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid rgba(148,163,184,0.12);font-size:0.86rem;';
+          const name = document.createElement('span');
+          name.textContent = `${medals[idx] || '#' + (idx + 1)} ${item.user}`;
+          const val = document.createElement('span');
+          val.className = 'mono';
+          val.style.color = '#fde047';
+          val.textContent = `${item.coins.toLocaleString('vi-VN')} xu` + (item.vnd > 0 ? ` (${item.vnd.toLocaleString('vi-VN')}đ)` : '');
+          row.appendChild(name);
+          row.appendChild(val);
+          el.setupLeaderboardList.appendChild(row);
+        });
+      }
+
+      if (el.btnResetLeaderboard) {
+        el.btnResetLeaderboard.addEventListener('click', async () => {
+          try {
+            const res = await apiFetch('/api/leaderboard/reset', { method: 'POST' });
+            renderSetupLeaderboard(res);
+          } catch {}
+        });
+      }
+
+      if (el.btnImportBackup && el.inputBackupFile) {
+        el.btnImportBackup.addEventListener('click', () => el.inputBackupFile.click());
+        el.inputBackupFile.addEventListener('change', async () => {
+          const file = el.inputBackupFile.files && el.inputBackupFile.files[0];
+          if (!file) return;
+          hideNotice(el.configFeedback);
+          try {
+            const parsed = JSON.parse(await file.text());
+            const res = await apiFetch('/api/config/import', {
+              method: 'POST',
+              body: JSON.stringify(parsed),
+            });
+            await loadInitialConfigAndGifts();
+            showNotice(el.configFeedback, `Đã khôi phục cấu hình & từ điển (${res.counts?.byId || 0} ID, ${res.counts?.byName || 0} tên).`, 'ok');
+          } catch (err) {
+            showNotice(el.configFeedback, err.message || 'File sao lưu JSON không hợp lệ.', 'err');
+          } finally {
+            el.inputBackupFile.value = '';
+          }
+        });
+      }
 
       if (el.btnWheelSpinNext) {
         el.btnWheelSpinNext.addEventListener('click', async () => {

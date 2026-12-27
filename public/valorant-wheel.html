@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VALORANT Agent Wheel · OBS Overlay</title>
-  <meta name="description" content="Overlay vòng quay Pick Agent VALORANT nền trong suốt cho OBS / TikTok LIVE Studio." />
+  <meta name="description" content="Overlay vòng quay Pick Agent VALORANT nền trong suốt với animation mượt cho OBS / TikTok LIVE Studio." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -13,8 +13,8 @@
       --card-bg: rgba(9, 13, 22, 0.92);
       --panel-bg: rgba(15, 23, 42, 0.94);
       --border-subtle: rgba(148, 163, 184, 0.28);
-      --border-active: rgba(250, 204, 21, 0.65);
-      --border-locked: rgba(52, 211, 153, 0.68);
+      --border-active: rgba(250, 204, 21, 0.72);
+      --border-locked: rgba(52, 211, 153, 0.76);
       --text-primary: #f8fafc;
       --text-secondary: #cbd5e1;
       --text-muted: #94a3b8;
@@ -48,7 +48,7 @@
     .stage {
       width: 100%;
       height: 100%;
-      padding: 24px;
+      padding: 20px;
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
@@ -56,27 +56,21 @@
       pointer-events: none;
     }
 
-    .stage.pos-top {
-      justify-content: flex-start;
-    }
-
-    .stage.pos-center {
-      justify-content: center;
-      align-items: center;
-    }
+    .stage.pos-top { justify-content: flex-start; }
+    .stage.pos-center { justify-content: center; align-items: center; }
 
     .widget {
-      width: 430px;
-      max-width: calc(100vw - 48px);
+      width: 440px;
+      max-width: calc(100vw - 40px);
       background-color: var(--card-bg);
-      border: 1px solid var(--border-subtle);
+      border: 1.5px solid var(--border-subtle);
       border-radius: 16px;
       padding: 14px 16px;
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.56);
       display: flex;
       flex-direction: column;
       gap: 12px;
-      transition: border-color 180ms ease, width 200ms ease, opacity 180ms ease;
+      transition: border-color 200ms ease, box-shadow 220ms ease, width 220ms ease;
     }
 
     .widget.is-queued {
@@ -84,12 +78,15 @@
     }
 
     .widget.is-spinning {
-      width: 460px;
+      width: 470px;
       border-color: var(--border-active);
+      box-shadow: 0 0 36px rgba(250, 204, 21, 0.25), 0 18px 42px rgba(0, 0, 0, 0.62);
     }
 
     .widget.is-result {
+      width: 460px;
       border-color: var(--border-locked);
+      box-shadow: 0 0 34px rgba(52, 211, 153, 0.28), 0 18px 42px rgba(0, 0, 0, 0.62);
     }
 
     .hud-header {
@@ -116,7 +113,7 @@
     }
 
     .status-tag {
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 800;
       letter-spacing: 0.06em;
       padding: 3px 8px;
@@ -131,6 +128,12 @@
       border-color: rgba(52, 211, 153, 0.5);
       color: var(--accent-emerald);
       background-color: rgba(6, 78, 59, 0.45);
+    }
+
+    .status-tag.is-spinning {
+      border-color: rgba(250, 204, 21, 0.65);
+      color: var(--accent-yellow);
+      background-color: rgba(113, 63, 18, 0.5);
     }
 
     .status-tag.is-off {
@@ -150,15 +153,15 @@
     .queue-banner {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 10px 12px;
+      gap: 3px;
+      padding: 9px 12px;
       border-radius: 10px;
-      background-color: rgba(250, 204, 21, 0.1);
-      border: 1px solid rgba(250, 204, 21, 0.45);
+      background-color: rgba(250, 204, 21, 0.10);
+      border: 1px solid rgba(250, 204, 21, 0.48);
     }
 
     .queue-banner-label {
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 800;
       letter-spacing: 0.08em;
       color: var(--accent-yellow);
@@ -166,7 +169,7 @@
     }
 
     .queue-banner-detail {
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 600;
       color: var(--text-primary);
       word-break: break-word;
@@ -177,19 +180,49 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      padding-top: 6px;
+      gap: 8px;
+      padding-top: 8px;
+    }
+
+    .wheel-ring-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 344px;
+      height: 344px;
+      max-width: 100%;
     }
 
     .wheel-pointer {
+      position: absolute;
+      top: -10px;
+      left: 50%;
       width: 0;
       height: 0;
-      border-left: 11px solid transparent;
-      border-right: 11px solid transparent;
-      border-top: 18px solid var(--accent-yellow);
-      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.65));
-      margin-bottom: -10px;
-      z-index: 2;
+      margin-left: -13px;
+      border-left: 13px solid transparent;
+      border-right: 13px solid transparent;
+      border-top: 22px solid var(--accent-yellow);
+      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.78));
+      transform-origin: 50% 0%;
+      transform: rotate(0deg);
+      transition: transform 65ms ease-out;
+      z-index: 5;
+    }
+
+    .wheel-pointer.is-tick {
+      transform: rotate(-16deg) scale(1.06);
+    }
+
+    .wheel-rotor {
+      width: 340px;
+      height: 340px;
+      max-width: 100%;
+      border-radius: 50%;
+      will-change: transform;
+      transform: rotate(0rad);
+      filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.5));
     }
 
     .wheel-canvas {
@@ -199,11 +232,55 @@
       display: block;
     }
 
+    .wheel-hub {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 58px;
+      height: 58px;
+      margin-left: -29px;
+      margin-top: -29px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #1e293b, #090d16);
+      border: 3.5px solid var(--accent-yellow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--accent-yellow);
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.35);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    .spin-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.2);
+      overflow: hidden;
+    }
+
+    .spin-progress-bar {
+      width: 0%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #facc15, #34d399);
+    }
+
     .spin-caption {
-      font-size: 0.85rem;
-      font-weight: 600;
+      font-size: 0.84rem;
+      font-weight: 700;
       color: var(--text-secondary);
       text-align: center;
+    }
+
+    .spin-live-agent {
+      color: var(--accent-yellow);
+      font-weight: 800;
     }
 
     .result-card {
@@ -213,7 +290,13 @@
       padding: 12px 14px;
       border-radius: 12px;
       background-color: var(--panel-bg);
-      border: 1px solid var(--border-locked);
+      border: 1.5px solid var(--border-locked);
+      animation: resultPop 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15);
+    }
+
+    @keyframes resultPop {
+      0% { transform: scale(0.92); opacity: 0.4; }
+      100% { transform: scale(1); opacity: 1; }
     }
 
     .result-kicker {
@@ -221,7 +304,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       font-weight: 800;
       letter-spacing: 0.08em;
       color: var(--accent-emerald);
@@ -229,7 +312,7 @@
     }
 
     .result-role {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
       color: var(--text-primary);
       padding: 2px 8px;
@@ -239,7 +322,7 @@
     }
 
     .result-agent {
-      font-size: 1.85rem;
+      font-size: 1.8rem;
       font-weight: 800;
       letter-spacing: 0.03em;
       line-height: 1.1;
@@ -248,20 +331,10 @@
     }
 
     .result-donor {
-      font-size: 0.86rem;
+      font-size: 0.84rem;
       font-weight: 500;
       color: var(--text-secondary);
       word-break: break-word;
-    }
-
-    .auth-box {
-      padding: 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(248, 113, 113, 0.45);
-      background-color: rgba(127, 29, 29, 0.35);
-      color: #fecaca;
-      font-size: 0.86rem;
-      line-height: 1.45;
     }
 
     .idle-hint {
@@ -271,10 +344,6 @@
     }
 
     .hidden { display: none !important; }
-
-    @media (prefers-reduced-motion: reduce) {
-      .widget { transition: none; }
-    }
   </style>
 </head>
 <body data-wheel-state="idle">
@@ -302,8 +371,16 @@
       </div>
 
       <div id="wheel-canvas-wrap" class="wheel-stage hidden">
-        <div class="wheel-pointer" aria-hidden="true"></div>
-        <canvas id="wheel-canvas" class="wheel-canvas" width="680" height="680" aria-label="Vòng quay Agent VALORANT"></canvas>
+        <div class="wheel-ring-wrap">
+          <div id="wheel-pointer" class="wheel-pointer" aria-hidden="true"></div>
+          <div id="wheel-rotor" class="wheel-rotor">
+            <canvas id="wheel-canvas" class="wheel-canvas" width="680" height="680" aria-label="Vòng quay Agent VALORANT"></canvas>
+          </div>
+          <div id="wheel-hub" class="wheel-hub">NEXT</div>
+        </div>
+        <div id="spin-progress-track" class="spin-progress-track hidden">
+          <div id="spin-progress-bar" class="spin-progress-bar"></div>
+        </div>
         <div id="spin-caption" class="spin-caption"></div>
       </div>
 
@@ -360,7 +437,10 @@
       const excludeQuery = params.get('exclude') || '';
       const posQuery = (params.get('pos') || 'bottom').toLowerCase();
       const hideWhenOff = params.get('hideWhenOff') === '1';
-      const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const showWheelAlways = params.get('showWheel') === '1';
+      const prefersReducedMotion = Boolean(
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
 
       const stage = document.getElementById('wheel-stage');
       const widget = document.getElementById('wheel-widget');
@@ -371,8 +451,13 @@
       const queueBanner = document.getElementById('queue-banner');
       const queueBannerDetail = document.getElementById('queue-banner-detail');
       const wheelWrap = document.getElementById('wheel-canvas-wrap');
+      const wheelPointer = document.getElementById('wheel-pointer');
+      const wheelRotor = document.getElementById('wheel-rotor');
+      const wheelHub = document.getElementById('wheel-hub');
       const canvas = document.getElementById('wheel-canvas');
       const ctx = canvas.getContext('2d');
+      const spinProgressTrack = document.getElementById('spin-progress-track');
+      const spinProgressBar = document.getElementById('spin-progress-bar');
       const spinCaption = document.getElementById('spin-caption');
       const resultCard = document.getElementById('result-card');
       const resultRole = document.getElementById('result-role');
@@ -392,8 +477,13 @@
         lastResult: null,
         rotationRad: 0,
         animFrameId: null,
-        activeSpinId: null,
+        animFallbackTimer: null,
+        activeSpinKey: null,
+        lastSliceIdx: -1,
+        pointerTickTimer: null,
+        highlightAgent: '',
         socketConnected: false,
+        audioCtx: null,
       };
 
       function getPoolItems() {
@@ -408,7 +498,8 @@
         });
       }
 
-      function drawWheel(rotationRad) {
+      // Draw static wheel once per pool/highlight change; spin via GPU CSS transform: rotate(...)
+      function drawStaticWheel(highlightName) {
         if (!ctx) return;
         const pool = getPoolItems();
         const count = Math.max(1, pool.length);
@@ -418,71 +509,101 @@
         const cy = h / 2;
         const radius = w * 0.46;
         const arc = (Math.PI * 2) / count;
+        const targetLower = String(highlightName || '').trim().toLowerCase();
 
         ctx.clearRect(0, 0, w, h);
 
-        // Outer ring
+        // Outer rim
         ctx.save();
         ctx.beginPath();
         ctx.arc(cx, cy, radius + 12, 0, Math.PI * 2);
         ctx.fillStyle = '#090d16';
         ctx.fill();
         ctx.lineWidth = 5;
-        ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+        ctx.strokeStyle = targetLower ? 'rgba(52, 211, 153, 0.85)' : 'rgba(250, 204, 21, 0.65)';
         ctx.stroke();
         ctx.restore();
 
         for (let i = 0; i < count; i += 1) {
           const item = pool[i];
-          const startAngle = rotationRad + i * arc;
+          const startAngle = i * arc;
           const endAngle = startAngle + arc;
+          const isWinner = targetLower && item.name.toLowerCase() === targetLower;
 
           ctx.save();
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.arc(cx, cy, radius, startAngle, endAngle);
           ctx.closePath();
-          ctx.fillStyle = i % 2 === 0 ? '#111827' : '#172236';
+          ctx.fillStyle = isWinner ? '#065f46' : (i % 2 === 0 ? '#111827' : '#1b2840');
           ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+          ctx.lineWidth = isWinner ? 4 : 2;
+          ctx.strokeStyle = isWinner ? '#fde047' : 'rgba(148, 163, 184, 0.25)';
           ctx.stroke();
 
-          // Colored outer tip band per role/agent
+          // Role color outer band
           ctx.beginPath();
-          ctx.arc(cx, cy, radius - 4, startAngle + 0.01, endAngle - 0.01);
-          ctx.lineWidth = 10;
-          ctx.strokeStyle = item.color || '#38bdf8';
+          ctx.arc(cx, cy, radius - 5, startAngle + 0.008, endAngle - 0.008);
+          ctx.lineWidth = isWinner ? 14 : 10;
+          ctx.strokeStyle = isWinner ? '#fde047' : (item.color || '#38bdf8');
           ctx.stroke();
 
-          // Agent label along radius
+          // Label
           const midAngle = startAngle + arc / 2;
           ctx.translate(cx, cy);
           ctx.rotate(midAngle);
           ctx.textAlign = 'right';
           ctx.textBaseline = 'middle';
-          ctx.fillStyle = '#f8fafc';
-          ctx.font = count > 20 ? '700 20px "Plus Jakarta Sans", sans-serif' : '700 24px "Plus Jakarta Sans", sans-serif';
+          ctx.fillStyle = isWinner ? '#fef08a' : '#f8fafc';
+          ctx.font = count > 20
+            ? (isWinner ? '800 22px "Plus Jakarta Sans", sans-serif' : '700 20px "Plus Jakarta Sans", sans-serif')
+            : (isWinner ? '800 26px "Plus Jakarta Sans", sans-serif' : '700 24px "Plus Jakarta Sans", sans-serif');
           ctx.fillText(item.name.toUpperCase(), radius - 22, 0);
           ctx.restore();
         }
+      }
 
-        // Center hub
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, 44, 0, Math.PI * 2);
-        ctx.fillStyle = '#090d16';
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = '#fde047';
-        ctx.stroke();
+      function applyRotorAngle(rad) {
+        appState.rotationRad = rad;
+        wheelRotor.style.transform = `rotate(${rad}rad)`;
+      }
 
-        ctx.fillStyle = '#fde047';
-        ctx.font = '800 18px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('NEXT', cx, cy);
-        ctx.restore();
+      function getSliceIndexAtPointer(rotationRad) {
+        const pool = getPoolItems();
+        const count = Math.max(1, pool.length);
+        const arc = (Math.PI * 2) / count;
+        const twoPi = Math.PI * 2;
+        const pointerAngleInWheel = (((-Math.PI / 2 - rotationRad) % twoPi) + twoPi) % twoPi;
+        return Math.floor(pointerAngleInWheel / arc) % count;
+      }
+
+      function triggerPointerTick(playSound) {
+        wheelPointer.classList.add('is-tick');
+        if (appState.pointerTickTimer) clearTimeout(appState.pointerTickTimer);
+        appState.pointerTickTimer = setTimeout(() => {
+          wheelPointer.classList.remove('is-tick');
+        }, 70);
+
+        if (!playSound) return;
+        try {
+          if (!appState.audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (Ctx) appState.audioCtx = new Ctx();
+          }
+          if (appState.audioCtx && appState.audioCtx.state === 'running') {
+            const osc = appState.audioCtx.createOscillator();
+            const gain = appState.audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = 820;
+            gain.gain.value = 0.02;
+            osc.connect(gain);
+            gain.connect(appState.audioCtx.destination);
+            osc.start();
+            osc.stop(appState.audioCtx.currentTime + 0.025);
+          }
+        } catch {
+          // ignore autoplay/audio restrictions inside OBS
+        }
       }
 
       function computeTargetRotation(pickedAgentName, currentRad) {
@@ -492,65 +613,130 @@
         let idx = pool.findIndex((a) => a.name.toLowerCase() === String(pickedAgentName || '').toLowerCase());
         if (idx < 0) idx = 0;
 
-        // Top pointer sits at -Math.PI / 2 in Canvas coordinates.
-        // Center of wedge idx is rotation + (idx + 0.5) * arc.
-        const desiredMod = ((-Math.PI / 2) - (idx + 0.5) * arc);
+        // Top pointer is at -Math.PI / 2. Wedge idx center is rotation + (idx + 0.5) * arc.
+        const desiredMod = (-Math.PI / 2) - (idx + 0.5) * arc;
         const twoPi = Math.PI * 2;
         const normCurrent = ((currentRad % twoPi) + twoPi) % twoPi;
         const normDesired = ((desiredMod % twoPi) + twoPi) % twoPi;
         let delta = normDesired - normCurrent;
         if (delta <= 0) delta += twoPi;
-        const extraSpins = twoPi * 6;
+        const extraSpins = twoPi * 10;
         return currentRad + extraSpins + delta;
+      }
+
+      function stopSpinTimers() {
+        if (appState.animFrameId !== null) {
+          cancelAnimationFrame(appState.animFrameId);
+          appState.animFrameId = null;
+        }
+        if (appState.animFallbackTimer !== null) {
+          clearInterval(appState.animFallbackTimer);
+          appState.animFallbackTimer = null;
+        }
+      }
+
+      function makeSpinKey(job) {
+        if (!job) return '';
+        return `${job.id || 'spin'}:${job.spinNonce || job.startedAt || ''}`;
       }
 
       function startWheelSpinAnimation(job) {
         if (!job) return;
-        if (appState.activeSpinId === job.id) return;
-        appState.activeSpinId = job.id;
-
-        if (appState.animFrameId) {
-          cancelAnimationFrame(appState.animFrameId);
-          appState.animFrameId = null;
+        const spinKey = makeSpinKey(job);
+        if (appState.activeSpinKey === spinKey && (appState.animFrameId !== null || appState.animFallbackTimer !== null)) {
+          return;
         }
 
-        const durationMs = prefersReducedMotion ? 150 : Math.max(1500, Number(job.spinDurationMs) || 5500);
+        stopSpinTimers();
+        appState.activeSpinKey = spinKey;
+        appState.highlightAgent = '';
+        drawStaticWheel('');
+
+        const baseDuration = Math.max(1800, Number(job.spinDurationMs) || 10000);
+        // Keep full configured duration so OBS/reduced-motion clients still see the 10s spin
+        const durationMs = baseDuration;
         const startRad = appState.rotationRad;
         const targetRad = computeTargetRotation(job.pickedAgent, startRad);
-        const startedAt = performance.now();
+
+        // If joining late mid-spin, advance elapsed time cleanly based on startedAt
+        let initialElapsed = 0;
+        if (job.startedAt) {
+          const parsed = Date.parse(job.startedAt);
+          if (Number.isFinite(parsed)) {
+            initialElapsed = Math.max(0, Math.min(durationMs - 100, Date.now() - parsed));
+          }
+        }
+        const startedPerf = performance.now() - initialElapsed;
+        const pool = getPoolItems();
 
         function easeOutQuint(t) {
           return 1 - Math.pow(1 - t, 5);
         }
 
-        function tick(now) {
-          const elapsed = now - startedAt;
+        function step(nowPerf) {
+          const elapsed = Math.max(0, nowPerf - startedPerf);
           const progress = Math.min(1, elapsed / durationMs);
           const eased = easeOutQuint(progress);
-          appState.rotationRad = startRad + (targetRad - startRad) * eased;
-          drawWheel(appState.rotationRad);
+          const angle = startRad + (targetRad - startRad) * eased;
+          applyRotorAngle(angle);
 
-          if (progress < 1) {
-            appState.animFrameId = requestAnimationFrame(tick);
-          } else {
-            appState.animFrameId = null;
+          spinProgressBar.style.width = `${Math.round(progress * 100)}%`;
+          document.body.setAttribute('data-spin-progress', String(Math.round(progress * 100)));
+
+          const sliceIdx = getSliceIndexAtPointer(angle);
+          if (sliceIdx !== appState.lastSliceIdx) {
+            appState.lastSliceIdx = sliceIdx;
+            const currentAgent = pool[sliceIdx]?.name || '';
+            if (progress < 0.99) {
+              triggerPointerTick(true);
+            }
+            wheelHub.textContent = currentAgent.slice(0, 5).toUpperCase() || 'SPIN';
+            spinCaption.innerHTML = `Đang quay: <span class="spin-live-agent">${currentAgent.toUpperCase()}</span> · ${job.donor} (${job.coins} xu)`;
+          }
+
+          if (progress >= 1) {
+            stopSpinTimers();
+            appState.highlightAgent = job.pickedAgent || '';
+            drawStaticWheel(appState.highlightAgent);
+            wheelHub.textContent = 'LOCK';
           }
         }
 
-        drawWheel(appState.rotationRad);
-        appState.animFrameId = requestAnimationFrame(tick);
+        step(performance.now());
+
+        function rafLoop(nowPerf) {
+          step(nowPerf);
+          if (appState.animFrameId !== null || appState.animFallbackTimer !== null) {
+            appState.animFrameId = requestAnimationFrame(rafLoop);
+          }
+        }
+
+        appState.animFrameId = requestAnimationFrame(rafLoop);
+        // Safety fallback timer in case OBS / hidden tab throttles rAF
+        appState.animFallbackTimer = setInterval(() => {
+          step(performance.now());
+        }, 40);
       }
 
       function renderOverlay() {
-        statusTag.textContent = appState.enabled ? 'BẬT' : 'TẮT';
-        statusTag.className = 'status-tag ' + (appState.enabled ? 'is-on' : 'is-off');
-        thresholdText.textContent = `≥ ${appState.minCoins || 50} XU`;
-        const qLen = Array.isArray(appState.queue) ? appState.queue.length : 0;
-        queueCountEl.textContent = `${qLen} ván sau`;
-
         const isSpinning = Boolean(appState.currentSpin);
+        const qLen = Array.isArray(appState.queue) ? appState.queue.length : 0;
         const hasQueue = qLen > 0;
         const hasResult = Boolean(appState.lastResult);
+
+        if (isSpinning) {
+          statusTag.textContent = 'ĐANG QUAY';
+          statusTag.className = 'status-tag is-spinning';
+        } else if (appState.enabled) {
+          statusTag.textContent = 'BẬT';
+          statusTag.className = 'status-tag is-on';
+        } else {
+          statusTag.textContent = 'TẮT';
+          statusTag.className = 'status-tag is-off';
+        }
+
+        thresholdText.textContent = `≥ ${appState.minCoins || 50} XU`;
+        queueCountEl.textContent = `${qLen} ván sau`;
 
         if (hideWhenOff && !appState.enabled && !isSpinning && !hasQueue && !hasResult) {
           widget.classList.add('hidden');
@@ -566,8 +752,8 @@
           widget.classList.add('is-spinning');
           idleHint.classList.add('hidden');
           wheelWrap.classList.remove('hidden');
+          spinProgressTrack.classList.remove('hidden');
           resultCard.classList.add('hidden');
-          spinCaption.textContent = `Đang quay Agent ván sau · ${appState.currentSpin.donor} (${appState.currentSpin.coins} xu)`;
           if (hasQueue) {
             queueBanner.classList.remove('hidden');
             queueBannerDetail.textContent = `Còn ${qLen} lượt chờ quay sau lượt này`;
@@ -578,17 +764,18 @@
           return;
         }
 
+        spinProgressTrack.classList.add('hidden');
+        wheelHub.textContent = 'NEXT';
+
         if (hasQueue) {
           const nextJob = appState.queue[0];
           document.body.setAttribute('data-wheel-state', 'queued');
           widget.classList.add('is-queued');
           idleHint.classList.add('hidden');
-          wheelWrap.classList.add('hidden');
           queueBanner.classList.remove('hidden');
           queueBannerDetail.textContent = `${nextJob.donor} · ${nextJob.coins} xu (${nextJob.giftName})`;
         } else {
           queueBanner.classList.add('hidden');
-          wheelWrap.classList.add('hidden');
         }
 
         if (hasResult) {
@@ -599,6 +786,21 @@
           document.body.setAttribute('data-agent', res.pickedAgent || '');
           widget.classList.add('is-result');
           idleHint.classList.add('hidden');
+          // Keep wheel visible with highlighted winning slice so user sees where it landed
+          wheelWrap.classList.remove('hidden');
+          spinCaption.textContent = `Đã chốt Agent ván sau: ${String(res.pickedAgent || '').toUpperCase()}`;
+          if (appState.highlightAgent !== res.pickedAgent) {
+            stopSpinTimers();
+            appState.highlightAgent = res.pickedAgent || '';
+            const pool = getPoolItems();
+            const idx = pool.findIndex((a) => a.name.toLowerCase() === String(res.pickedAgent || '').toLowerCase());
+            if (idx >= 0) {
+              const arc = (Math.PI * 2) / pool.length;
+              applyRotorAngle((-Math.PI / 2) - (idx + 0.5) * arc);
+            }
+            drawStaticWheel(appState.highlightAgent);
+          }
+          wheelHub.textContent = 'LOCK';
           resultCard.classList.remove('hidden');
           resultAgent.textContent = String(res.pickedAgent || '').toUpperCase();
           resultRole.textContent = res.pickedRole || 'Agent';
@@ -607,6 +809,13 @@
           resultDonor.textContent = `Đặt bởi ${res.donor} · ${res.coins} xu (${res.giftName})`;
         } else {
           resultCard.classList.add('hidden');
+          if (showWheelAlways || hasQueue) {
+            wheelWrap.classList.remove('hidden');
+            drawStaticWheel('');
+            spinCaption.textContent = hasQueue ? 'Sẵn sàng quay khi bấm "Quay Agent ván sau"' : 'Chờ đủ 50 xu / Hoa hồng để quay';
+          } else {
+            wheelWrap.classList.add('hidden');
+          }
           if (!hasQueue) {
             document.body.setAttribute('data-wheel-state', appState.enabled ? 'idle' : 'off');
             document.body.removeAttribute('data-agent');
@@ -620,6 +829,8 @@
 
       function applyStateSnapshot(payload) {
         if (!payload || typeof payload !== 'object') return;
+        const poolChanged = Array.isArray(payload.activePool)
+          && JSON.stringify(payload.activePool) !== JSON.stringify(appState.activePool);
         if (typeof payload.enabled === 'boolean') appState.enabled = payload.enabled;
         if (typeof payload.minCoins === 'number') appState.minCoins = payload.minCoins;
         if (Array.isArray(payload.activePool)) appState.activePool = payload.activePool;
@@ -627,11 +838,13 @@
         if (Array.isArray(payload.queue)) appState.queue = payload.queue;
         if (payload.currentSpin !== undefined) appState.currentSpin = payload.currentSpin;
         if (payload.lastResult !== undefined) appState.lastResult = payload.lastResult;
+        if (poolChanged && !appState.currentSpin) {
+          drawStaticWheel(appState.highlightAgent);
+        }
         renderOverlay();
       }
 
       async function pollHttpStateFallback() {
-        if (appState.socketConnected) return;
         try {
           const qs = new URLSearchParams();
           if (poolQuery) qs.set('pool', poolQuery);
@@ -647,13 +860,11 @@
         }
       }
 
-      drawWheel(0);
+      drawStaticWheel('');
       renderOverlay();
 
       const socket = window.io({
-        auth: {
-          role: 'valorant-wheel',
-        },
+        auth: { role: 'valorant-wheel' },
         query: {
           role: 'valorant-wheel',
           pool: poolQuery,
@@ -672,13 +883,8 @@
         appState.socketConnected = false;
       });
 
-      socket.on('valorant_wheel:init', (data) => {
-        applyStateSnapshot(data);
-      });
-
-      socket.on('valorant_wheel:state', (data) => {
-        applyStateSnapshot(data);
-      });
+      socket.on('valorant_wheel:init', applyStateSnapshot);
+      socket.on('valorant_wheel:state', applyStateSnapshot);
 
       socket.on('valorant_wheel:queued', (data) => {
         if (Array.isArray(data?.queue)) appState.queue = data.queue;
@@ -687,24 +893,33 @@
 
       socket.on('valorant_wheel:spin', (data) => {
         if (Array.isArray(data?.queue)) appState.queue = data.queue;
-        if (data?.job) appState.currentSpin = data.job;
+        if (data?.job) {
+          appState.currentSpin = data.job;
+          appState.activeSpinKey = null; // force fresh spin start
+        }
         renderOverlay();
       });
 
       socket.on('valorant_wheel:result', (data) => {
+        stopSpinTimers();
         if (data?.job) appState.lastResult = data.job;
         appState.currentSpin = null;
         renderOverlay();
       });
 
       socket.on('valorant_wheel:cleared', () => {
+        stopSpinTimers();
         appState.queue = [];
         appState.currentSpin = null;
-        appState.activeSpinId = null;
+        appState.activeSpinKey = null;
+        appState.highlightAgent = '';
         renderOverlay();
       });
 
-      setInterval(pollHttpStateFallback, 4000);
+      // Keep polling gently if disconnected (OBS network blips)
+      setInterval(() => {
+        if (!appState.socketConnected) void pollHttpStateFallback();
+      }, 3500);
     })();
   </script>
 </body>

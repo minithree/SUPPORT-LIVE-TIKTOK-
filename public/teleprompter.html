@@ -57,86 +57,6 @@
       outline-offset: 2px;
     }
 
-    /* Lock Screen */
-    .lock-screen {
-      min-height: 100dvh;
-      background-color: var(--bg-black);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 16px;
-    }
-
-    .lock-card {
-      width: 100%;
-      max-width: 420px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: 16px;
-      padding: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .lock-title {
-      margin: 0;
-      font-size: 1.25rem;
-      font-weight: 700;
-      color: var(--prompt-yellow);
-    }
-
-    .lock-desc {
-      margin: 0;
-      font-size: 0.92rem;
-      color: var(--text-secondary);
-    }
-
-    .lock-error {
-      padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid rgba(239, 68, 68, 0.45);
-      background-color: rgba(239, 68, 68, 0.12);
-      color: #fca5a5;
-      font-size: 0.88rem;
-    }
-
-    .lock-form {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .lock-label {
-      font-size: 0.85rem;
-      font-weight: 600;
-      color: var(--text-secondary);
-    }
-
-    .lock-input {
-      width: 100%;
-      min-height: 46px;
-      padding: 10px 14px;
-      background-color: var(--bg-black);
-      border: 1px solid var(--border-strong);
-      border-radius: 10px;
-      color: var(--text-primary);
-    }
-
-    .lock-submit {
-      min-height: 48px;
-      padding: 12px 18px;
-      border: none;
-      border-radius: 12px;
-      background-color: var(--prompt-yellow);
-      color: #000000;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
-    }
-
-    .lock-submit:active { transform: scale(0.98); }
-
     /* Main OLED Teleprompter Shell */
     .app-shell {
       min-height: 100dvh;
@@ -682,6 +602,16 @@
           <button id="btn-wheel-skip" type="button" class="ops-btn is-red" disabled>Bỏ qua</button>
         </div>
       </div>
+
+      <div class="ops-card" style="grid-column: 1 / -1;">
+        <div class="ops-header">
+          <span>🏆 Top 3 phiên live</span>
+          <span id="tp-top-total" class="ops-badge mono">0 xu</span>
+        </div>
+        <div id="tp-top-list" class="ops-current" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;">
+          <span class="ops-current-sub">Chưa có quà hoặc donate trong phiên này.</span>
+        </div>
+      </div>
     </section>
 
     <section class="chat-panel" aria-labelledby="chat-feed-heading">
@@ -738,8 +668,8 @@
       const btnWheelTrigger = document.getElementById('btn-wheel-trigger');
       const btnWheelSkip = document.getElementById('btn-wheel-skip');
 
-      const urlParams = new URLSearchParams(window.location.search);
-      const authKey = (urlParams.get('key') || '').trim();
+      const tpTopTotal = document.getElementById('tp-top-total');
+      const tpTopList = document.getElementById('tp-top-list');
 
       let isAuthorized = true;
       let isLoadingPrompt = false;
@@ -975,8 +905,35 @@
           wheelState = payload.wheelState;
           renderWheelOps();
         }
+        if (payload.leaderboard) {
+          renderLeaderboard(payload.leaderboard);
+        }
         renderTeleprompterPower();
       });
+
+      function renderLeaderboard(summary) {
+        if (!tpTopList || !tpTopTotal) return;
+        const list = Array.isArray(summary?.top) ? summary.top : [];
+        const totalCoins = Number(summary?.totalCoins) || 0;
+        tpTopTotal.textContent = `${totalCoins.toLocaleString('vi-VN')} xu`;
+        tpTopList.innerHTML = '';
+        if (list.length === 0) {
+          const empty = document.createElement('span');
+          empty.className = 'ops-current-sub';
+          empty.textContent = 'Chưa có quà hoặc donate trong phiên này.';
+          tpTopList.appendChild(empty);
+          return;
+        }
+        const medals = ['🥇', '🥈', '🥉'];
+        list.slice(0, 3).forEach((item, idx) => {
+          const chip = document.createElement('span');
+          chip.style.cssText = 'padding:4px 10px;border-radius:8px;border:1px solid rgba(250,204,21,0.35);background:rgba(15,23,42,0.85);font-size:0.8rem;color:#fef08a;';
+          chip.textContent = `${medals[idx] || '#' + (idx + 1)} ${item.user} · ${item.coins} xu`;
+          tpTopList.appendChild(chip);
+        });
+      }
+
+      socket.on('leaderboard:update', renderLeaderboard);
 
       function renderSongOps() {
         const list = Array.isArray(songState.queue) ? songState.queue : [];

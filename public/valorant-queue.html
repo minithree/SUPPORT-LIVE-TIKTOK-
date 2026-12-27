@@ -396,7 +396,22 @@
           badgeEl.textContent = '0 chờ';
         }
 
-        readyBannerEl.classList.toggle('hidden', list.length === 0);
+        const currentSpin = state.currentSpin || null;
+        const lastResult = state.lastResult || null;
+        if (currentSpin) {
+          readyBannerEl.classList.remove('hidden');
+          readyBannerEl.textContent = `🎲 Đang quay Agent · ${currentSpin.donor || 'Viewer'}...`;
+          badgeEl.textContent = 'ĐANG QUAY';
+          badgeEl.classList.add('is-waiting');
+        } else if (list.length > 0) {
+          readyBannerEl.classList.remove('hidden');
+          readyBannerEl.textContent = '🎁 Ván sau: Quay Agent!';
+        } else if (lastResult) {
+          readyBannerEl.classList.remove('hidden');
+          readyBannerEl.textContent = `🎉 Chốt: ${String(lastResult.pickedAgent || '').toUpperCase()} (${lastResult.pickedRole || 'Agent'})`;
+        } else {
+          readyBannerEl.classList.add('hidden');
+        }
 
         queueListEl.innerHTML = '';
         if (list.length === 0) {
@@ -437,10 +452,17 @@
         }
       }
 
+      let lastState = { enabled: false, progress: 0, target: 50, wheelQueue: [], currentSpin: null, lastResult: null };
+      function applyAndRender(patch) {
+        if (!patch || typeof patch !== 'object') return;
+        lastState = { ...lastState, ...patch };
+        render(lastState);
+      }
+
       fetch('/valorant/state')
         .then((r) => r.json())
         .then((data) => {
-          if (data && data.ok) render(data);
+          if (data && data.ok) applyAndRender(data);
         })
         .catch(() => {});
 
@@ -451,8 +473,23 @@
         reconnectionDelay: 1000,
       });
 
-      socket.on('wheel:updateQueue', render);
-      socket.on('valorant_wheel:state', render);
+      socket.on('wheel:updateQueue', applyAndRender);
+      socket.on('valorant_wheel:state', applyAndRender);
+      socket.on('valorant_wheel:spin', (data) => {
+        applyAndRender({
+          currentSpin: data?.job || null,
+          wheelQueue: Array.isArray(data?.queue) ? data.queue : lastState.wheelQueue,
+        });
+      });
+      socket.on('valorant_wheel:result', (data) => {
+        applyAndRender({
+          currentSpin: null,
+          lastResult: data?.job || lastState.lastResult,
+        });
+      });
+      socket.on('valorant_wheel:cleared', () => {
+        applyAndRender({ currentSpin: null, wheelQueue: [], lastResult: null });
+      });
     })();
   </script>
 </body>
