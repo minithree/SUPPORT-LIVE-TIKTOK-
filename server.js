@@ -59,17 +59,10 @@ import {
   DEFAULT_VND_PER_COIN,
   WHEEL_SPIN_DURATION_MS,
   ValorantWheelManager,
+  isWheelProgressGift,
   normalizeAgentNames,
   normalizeAgentRoles,
 } from './lib/valorantWheel.js';
-import {
-  MAX_SONG_QUEUE,
-  SONG_FOCUS_TIMEOUT_MS,
-  ZYPAGE_MIN_SONG_VND,
-  SongQueueManager,
-  isWheelProgressGift,
-} from './lib/songQueue.js';
-import { createSongQueueRouter } from './routes/songQueue.js';
 import { createValorantWheelRouter } from './routes/valorantWheel.js';
 import {
   DEFAULT_GIFTS,
@@ -270,7 +263,6 @@ const sessionLeaderboard = new SessionLeaderboard({
   maxEntries: 100,
   vndPerCoin: activeConfig.valorantWheelVndPerCoin,
 });
-const queueFullCooldowns = new Map();
 const giftSpeechBatcher = new GiftSpeechBatcher({
   windowMs: (activeConfig.giftBatchWindowSec || 0) * 1000,
   onFlush: ({ user, giftName, giftId, totalCount, diamondCount }) => {
@@ -372,12 +364,6 @@ const memberTracker = new MemberStayTracker({
 });
 let memberSweepTimer = null;
 let liveReminderTimer = null;
-const songManager = new SongQueueManager({
-  enabled: true,
-  maxQueue: MAX_SONG_QUEUE,
-  focusTimeoutMs: SONG_FOCUS_TIMEOUT_MS,
-});
-let songFocusSweepTimer = null;
 
 function countAuthedTeleprompters() {
   return io.sockets.adapter.rooms.get('teleprompter_authed')?.size || 0;
@@ -393,44 +379,6 @@ function countValorantWheelClients() {
 
 function countValorantQueueClients() {
   return io.sockets.adapter.rooms.get('valorant_queue_clients')?.size || 0;
-}
-
-function emitSongQueueUpdate() {
-  const snapshot = songManager.getState();
-  io.emit('song:updateQueue', snapshot);
-  broadcastStatus();
-  if (songManager.activeSingers.size > 0) {
-    ensureSongFocusSweepTimer();
-  } else {
-    stopSongFocusSweepTimer();
-  }
-}
-
-function stopSongFocusSweepTimer() {
-  if (songFocusSweepTimer) {
-    clearInterval(songFocusSweepTimer);
-    songFocusSweepTimer = null;
-  }
-}
-
-function ensureSongFocusSweepTimer() {
-  if (songFocusSweepTimer) return;
-  songFocusSweepTimer = setInterval(() => {
-    const expired = songManager.pruneExpiredFocus();
-    if (expired.changed) {
-      for (const slot of expired.expiredSlots) {
-        pushLog({
-          type: 'system',
-          label: 'SONG FOCUS',
-          user: slot.user,
-          text: `Hết 90s chưa nhận tên bài của ${slot.user} — giữ slot "${slot.songName}".`,
-        });
-      }
-      emitSongQueueUpdate();
-    } else if (songManager.activeSingers.size === 0) {
-      stopSongFocusSweepTimer();
-    }
-  }, 1000);
 }
 
 function speakSystemEvent(text, type = 'gift', user = 'Hệ thống') {
@@ -627,7 +575,6 @@ function getSseSnapshot() {
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     valorantWheel: getValorantWheelState(),
-    songQueue: songManager.getState(),
     memberGreeting: memberTracker.getStats(),
     reconnect: reconnectController.getStatus(),
     leaderboard: sessionLeaderboard.getSummary(3),
@@ -897,7 +844,7 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
   });
   emitLeaderboardUpdate();
 
-  // Read TTS/overlay alert only if gift meets minGiftCoinsForTts (still counts toward wheel/song/leaderboard below)
+  // Read TTS/overlay alert only if gift meets minGiftCoinsForTts (still counts toward wheel/leaderboard below)
   const minCoinsTts = Math.max(1, Number(activeConfig.minGiftCoinsForTts) || 1);
   const shouldAnnounceGift = resolvedDiamondCount === 0 || totalCoins >= minCoinsTts || resolvedDiamondCount >= minCoinsTts;
   if (shouldAnnounceGift) {
@@ -918,60 +865,7 @@ function dispatchGiftAlert({ nickname, userId = '', uniqueId = '', giftId, giftN
     });
   }
 
-  // [LUỒNG A] Strict Match 3 singing gifts -> lock sender Focus for 90s
-  const songReq = songManager.registerGiftRequest({
-    userId,
-    uniqueId,
-    user: nickname,
-    giftName: viGiftName || giftName,
-    repeatCount: safeCount,
-    diamondCount: resolvedDiamondCount,
-  });
-  // Retry matching raw English name if translated name didn't hit
-  const songRes = songReq.matched
-    ? songReq
-    : songManager.registerGiftRequest({
-        userId,
-        uniqueId,
-        user: nickname,
-        giftName,
-        repeatCount: safeCount,
-        diamondCount: resolvedDiamondCount,
-      });
-
-  if (songRes.matched) {
-    if (songRes.ok) {
-      pushLog({
-        type: 'system',
-        label: 'SONG FOCUS',
-        user: nickname,
-        text: `Đã nhận ${songRes.slot.giftName} — khóa Focus 90s chờ ${nickname} comment tên bài hát.`,
-      });
-      speakSystemEvent(songRes.ttsText, 'gift', nickname);
-      emitSongQueueUpdate();
-    } else if (songRes.reason === 'queue_full') {
-      const fullText = `Hàng chờ hát tạm đầy ${songRes.maxQueue}/${songRes.maxQueue}, ${nickname} vui lòng chờ lượt sau nhé!`;
-      pushLog({
-        type: 'system',
-        label: 'SONG QUEUE',
-        user: nickname,
-        text: fullText,
-      });
-      io.emit('song:queueFull', {
-        user: nickname,
-        count: songManager.queue.length,
-        maxQueue: songRes.maxQueue,
-        message: fullText,
-      });
-      const cooldownKey = String(userId || uniqueId || nickname).toLowerCase();
-      if (!isOnCooldown(queueFullCooldowns, cooldownKey, 20_000)) {
-        speakSystemEvent(fullText, 'gift', nickname);
-      }
-    }
-    return;
-  }
-
-  // [LUỒNG B] Strict Match Rose / TikTok -> accumulate progress += repeatCount toward 50
+  // Strict Match Rose / TikTok -> accumulate progress += repeatCount toward 50
   const isWheelGift = isWheelProgressGift(giftName) || isWheelProgressGift(viGiftName);
   if (isWheelGift) {
     if (activeConfig.valorantWheelEnabled) {
@@ -1398,30 +1292,6 @@ async function connectTikTok(rawUsername, { isAutoReconnect = false } = {}) {
     memberTracker.recordPresence({ key: memberKey, name: displayUser, suppressGreeting: true });
     recordTeleprompterChat({ user: displayUser, text: rawComment });
 
-    // [LUỒNG A - Bước 3] Capture chat comment from focused sender within 90s
-    const focusCapture = songManager.captureChatComment({
-      userId,
-      uniqueId,
-      user: displayUser,
-      comment: rawComment,
-    });
-    if (focusCapture.matched) {
-      stats.chat += 1;
-      pushLog({
-        type: 'system',
-        label: 'SONG LOCK',
-        user: displayUser,
-        text: focusCapture.ttsText,
-      });
-      speakSystemEvent(focusCapture.ttsText, 'gift', displayUser);
-      emitSongQueueUpdate();
-      broadcastStatus();
-      return;
-    }
-    if (focusCapture.expiredChanged) {
-      emitSongQueueUpdate();
-    }
-
     const filtered = filterChatText(rawComment, activeConfig.bannedWords, activeConfig.chatFilterMode);
     if (!filtered.allowed) {
       stats.filtered += 1;
@@ -1570,7 +1440,6 @@ io.on('connection', (socket) => {
       tiktokUsername: state.tiktokUsername,
       viewerCount: state.viewerCount,
     });
-    socket.emit('song:updateQueue', songManager.getState());
     const wheelOverrides = {
       pool: socket.handshake.query?.pool,
       roles: socket.handshake.query?.roles,
@@ -1655,7 +1524,6 @@ io.on('connection', (socket) => {
     tiktokUsername: state.tiktokUsername,
     viewerCount: state.viewerCount,
     watchdog: silenceWatchdog.getSnapshot(),
-    songQueue: songManager.getState(),
     leaderboard: sessionLeaderboard.getSummary(3),
     wheelState: (() => {
       const snap = getValorantWheelState();
@@ -1720,34 +1588,6 @@ io.on('connection', (socket) => {
       silenceWatchdog.reset({ arm: true });
     }
     broadcastWatchdogStatus();
-  });
-
-  socket.on('song:next', (_payload, ack) => {
-    const res = songManager.completeNext();
-    if (res.ok) emitSongQueueUpdate();
-    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
-  });
-
-  socket.on('song:skip', (payload = {}, ack) => {
-    const res = songManager.skipSlot(payload?.queueId || undefined);
-    if (res.ok) emitSongQueueUpdate();
-    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
-  });
-
-  socket.on('song:edit', (payload = {}, ack) => {
-    const res = songManager.editSlotSong({ queueId: payload?.queueId, songName: payload?.songName });
-    if (res.ok) {
-      emitSongQueueUpdate();
-      speakSystemEvent(`Đã cập nhật bài hát của ${res.slot.user} thành: ${res.slot.songName}.`, 'gift', res.slot.user);
-    }
-    if (typeof ack === 'function') ack({ ...res, state: songManager.getState() });
-  });
-
-  socket.on('song:toggle', (payload = {}, ack) => {
-    const nextEnabled = typeof payload?.enabled === 'boolean' ? payload.enabled : !songManager.enabled;
-    songManager.setEnabled(nextEnabled);
-    emitSongQueueUpdate();
-    if (typeof ack === 'function') ack({ ok: true, enabled: songManager.enabled, state: songManager.getState() });
   });
 
   socket.on('valorant:trigger', (payload = {}, ack) => {
@@ -1856,7 +1696,6 @@ app.get('/api/health', (_req, res) => {
     valorantWheelProgress: wheelManager.progress,
     valorantWheelClients: countValorantWheelClients(),
     valorantQueueClients: countValorantQueueClients(),
-    songQueue: songManager.getState(),
     memberGreeting: memberTracker.getStats(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
@@ -1897,12 +1736,6 @@ app.get('/api/events', (req, res) => {
 app.get('/api/config', (_req, res) => {
   res.json({ ok: true, config: toPublicConfig() });
 });
-
-app.use('/song', createSongQueueRouter({
-  songManager,
-  onQueueChanged: () => emitSongQueueUpdate(),
-  onAnnounce: (text, type, user) => speakSystemEvent(text, type, user),
-}));
 
 app.use('/valorant', createValorantWheelRouter({
   getState: () => getValorantWheelState(),
@@ -2304,7 +2137,7 @@ app.post('/webhook/donate', (req, res) => {
   res.json({ ok: true });
 });
 
-// Zypage Webhook: donate >= 15k VND adds directly to songQueue (no Focus step)
+// Zypage Webhook: forward donation to TTS alerts & VALORANT wheel
 app.post('/webhook/zypage', (req, res) => {
   const donor = req.body?.donor ?? req.body?.name ?? req.body?.user ?? 'Mạnh thường quân';
   const amount = Number(req.body?.amount ?? req.body?.value ?? 0) || 0;
@@ -2313,31 +2146,7 @@ app.post('/webhook/zypage', (req, res) => {
 
   dispatchDonateAlert({ donor, amount, message, coins });
 
-  let songResult = null;
-  if (amount >= ZYPAGE_MIN_SONG_VND) {
-    songResult = songManager.registerDonateRequest({
-      user: String(donor),
-      amount,
-      message,
-    });
-    if (songResult.ok) {
-      pushLog({
-        type: 'system',
-        label: 'ZYPAGE SONG',
-        user: String(donor),
-        text: songResult.ttsText,
-      });
-      speakSystemEvent(songResult.ttsText, 'donate', String(donor));
-      emitSongQueueUpdate();
-    }
-  }
-
-  res.json({
-    ok: true,
-    songQueued: Boolean(songResult?.ok),
-    songResult,
-    songQueue: songManager.getState(),
-  });
+  res.json({ ok: true });
 });
 
 app.post('/api/test', async (req, res) => {

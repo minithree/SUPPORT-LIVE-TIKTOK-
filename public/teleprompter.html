@@ -375,7 +375,7 @@
       transform: none;
     }
 
-    /* Compact Control Strips (Song Queue & VALORANT Wheel) */
+    /* Compact Control Strips (VALORANT Wheel & Top 3) */
     .ops-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -385,7 +385,7 @@
 
     @media (min-width: 720px) {
       .ops-grid {
-        grid-template-columns: 1.35fr 1fr;
+        grid-template-columns: 1fr 1fr;
       }
     }
 
@@ -438,10 +438,6 @@
       gap: 2px;
     }
 
-    .ops-current.is-focus {
-      border-color: #facc15;
-    }
-
     .ops-current-sub {
       font-size: 0.74rem;
       color: var(--text-secondary);
@@ -490,23 +486,6 @@
     .ops-btn.is-gold {
       border-color: #eab308;
       color: #fde047;
-    }
-
-    .song-edit-form {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-
-    .song-edit-input {
-      flex: 1 1 auto;
-      min-height: 38px;
-      padding: 6px 10px;
-      background-color: #000000;
-      border: 1px solid #eab308;
-      border-radius: 8px;
-      color: var(--text-primary);
-      font-size: 0.85rem;
     }
 
     @media (min-width: 900px) {
@@ -568,27 +547,7 @@
       <div id="ai-error-box" class="prompt-error hidden" role="alert"></div>
     </section>
 
-    <section class="ops-grid" aria-label="Điều khiển Hát và Vòng quay Agent">
-      <div class="ops-card">
-        <div class="ops-header">
-          <span>Hàng chờ Hát (Focus 90s)</span>
-          <span id="tp-song-badge" class="ops-badge mono">0/3</span>
-        </div>
-        <div id="tp-song-current" class="ops-current">
-          <span class="ops-current-sub">Chưa có bài hát trong hàng chờ.</span>
-        </div>
-        <form id="tp-song-edit-form" class="song-edit-form hidden">
-          <input id="tp-song-edit-input" class="song-edit-input" type="text" maxlength="120" placeholder="Nhập lại tên bài hát..." aria-label="Tên bài hát mới" />
-          <button type="submit" class="ops-btn is-gold" style="flex: 0 0 auto;">Lưu</button>
-          <button id="tp-song-edit-cancel" type="button" class="ops-btn" style="flex: 0 0 auto;">Hủy</button>
-        </form>
-        <div class="ops-actions">
-          <button id="btn-song-next" type="button" class="ops-btn is-green" disabled>✅ Trả bài xong</button>
-          <button id="btn-song-skip" type="button" class="ops-btn is-red" disabled>❌ Bỏ qua</button>
-          <button id="btn-song-edit" type="button" class="ops-btn is-gold" disabled>✏️ Sửa tên bài</button>
-        </div>
-      </div>
-
+    <section class="ops-grid" aria-label="Điều khiển Vòng quay Agent và Top 3 phiên live">
       <div class="ops-card">
         <div class="ops-header">
           <span>Vòng quay Agent</span>
@@ -603,7 +562,7 @@
         </div>
       </div>
 
-      <div class="ops-card" style="grid-column: 1 / -1;">
+      <div class="ops-card">
         <div class="ops-header">
           <span>🏆 Top 3 phiên live</span>
           <span id="tp-top-total" class="ops-badge mono">0 xu</span>
@@ -654,15 +613,6 @@
       const chatCountEl = document.getElementById('chat-count');
       const btnManualPrompt = document.getElementById('btn-manual-prompt');
 
-      const tpSongBadge = document.getElementById('tp-song-badge');
-      const tpSongCurrent = document.getElementById('tp-song-current');
-      const tpSongEditForm = document.getElementById('tp-song-edit-form');
-      const tpSongEditInput = document.getElementById('tp-song-edit-input');
-      const tpSongEditCancel = document.getElementById('tp-song-edit-cancel');
-      const btnSongNext = document.getElementById('btn-song-next');
-      const btnSongSkip = document.getElementById('btn-song-skip');
-      const btnSongEdit = document.getElementById('btn-song-edit');
-
       const tpWheelBadge = document.getElementById('tp-wheel-badge');
       const tpWheelCurrent = document.getElementById('tp-wheel-current');
       const btnWheelTrigger = document.getElementById('btn-wheel-trigger');
@@ -677,7 +627,6 @@
       let currentTopic = 'VALORANT / CS2';
       let currentAiModel = 'deepseek/deepseek-v4.1-flash-1214';
       let watchdogState = { timeoutMs: 20000, armed: false, paused: false, deadlineAt: null };
-      let songState = { enabled: true, maxQueue: 3, queue: [] };
       let wheelState = { enabled: false, progress: 0, target: 50, wheelQueue: [], currentSpin: null };
       let wakeLockSentinel = null;
 
@@ -897,10 +846,6 @@
         if (payload.watchdog) {
           watchdogState = payload.watchdog;
         }
-        if (payload.songQueue) {
-          songState = payload.songQueue;
-          renderSongOps();
-        }
         if (payload.wheelState) {
           wheelState = payload.wheelState;
           renderWheelOps();
@@ -934,44 +879,6 @@
       }
 
       socket.on('leaderboard:update', renderLeaderboard);
-
-      function renderSongOps() {
-        const list = Array.isArray(songState.queue) ? songState.queue : [];
-        const maxQ = Number(songState.maxQueue) || 3;
-        tpSongBadge.textContent = `${list.length}/${maxQ}`;
-        btnSongNext.disabled = !isAuthorized || list.length === 0;
-        btnSongSkip.disabled = !isAuthorized || list.length === 0;
-        btnSongEdit.disabled = !isAuthorized || list.length === 0;
-
-        tpSongCurrent.classList.remove('is-focus');
-        tpSongCurrent.innerHTML = '';
-        if (list.length === 0) {
-          const empty = document.createElement('span');
-          empty.className = 'ops-current-sub';
-          empty.textContent = 'Chưa có bài hát trong hàng chờ.';
-          tpSongCurrent.appendChild(empty);
-          tpSongEditForm.classList.add('hidden');
-          return;
-        }
-
-        const first = list[0];
-        const isFocused = Boolean(first.focusActive && first.expireAt && first.expireAt > Date.now());
-        if (isFocused) tpSongCurrent.classList.add('is-focus');
-
-        const sub = document.createElement('span');
-        sub.className = 'ops-current-sub';
-        const leftTxt = isFocused
-          ? ` · Focus ${Math.max(1, Math.ceil((first.expireAt - Date.now()) / 1000))}s`
-          : '';
-        sub.textContent = `#1 ${first.giftIcon || '🎤'} ${first.user || 'Khán giả'} (${first.tierLabel || ''})${leftTxt}`;
-
-        const title = document.createElement('span');
-        title.className = 'ops-current-title';
-        title.textContent = first.songName || 'Đang chờ ghi tên bài...';
-
-        tpSongCurrent.appendChild(sub);
-        tpSongCurrent.appendChild(title);
-      }
 
       function renderWheelOps() {
         const progress = Number(wheelState.progress) || 0;
@@ -1011,18 +918,6 @@
         tpWheelCurrent.appendChild(sub);
         tpWheelCurrent.appendChild(title);
       }
-
-      setInterval(() => {
-        if (isAuthorized && Array.isArray(songState.queue) && songState.queue.some((s) => s.focusActive)) {
-          renderSongOps();
-        }
-      }, 1000);
-
-      socket.on('song:updateQueue', (payload) => {
-        if (!isAuthorized || !payload) return;
-        songState = payload;
-        renderSongOps();
-      });
 
       socket.on('wheel:updateQueue', (payload) => {
         if (!isAuthorized || !payload) return;
@@ -1116,55 +1011,6 @@
       btnWatchdogToggle.addEventListener('click', () => {
         if (!isAuthorized || !teleprompterEnabled) return;
         socket.emit('toggle_watchdog', { paused: !watchdogState.paused });
-      });
-
-      btnSongNext.addEventListener('click', () => {
-        if (!isAuthorized || !socket.connected) return;
-        socket.emit('song:next', {}, (ack) => {
-          if (ack?.state) {
-            songState = ack.state;
-            renderSongOps();
-          }
-        });
-      });
-
-      btnSongSkip.addEventListener('click', () => {
-        if (!isAuthorized || !socket.connected) return;
-        const firstId = songState.queue?.[0]?.id;
-        socket.emit('song:skip', { queueId: firstId }, (ack) => {
-          if (ack?.state) {
-            songState = ack.state;
-            renderSongOps();
-          }
-        });
-      });
-
-      btnSongEdit.addEventListener('click', () => {
-        const first = songState.queue?.[0];
-        if (!first) return;
-        tpSongEditInput.value = first.songName && !first.focusActive && first.songName !== 'Chưa ghi tên bài'
-          ? first.songName
-          : '';
-        tpSongEditForm.classList.remove('hidden');
-        tpSongEditInput.focus();
-      });
-
-      tpSongEditCancel.addEventListener('click', () => {
-        tpSongEditForm.classList.add('hidden');
-      });
-
-      tpSongEditForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const first = songState.queue?.[0];
-        const nextTitle = tpSongEditInput.value.trim();
-        if (!first || !nextTitle || !isAuthorized || !socket.connected) return;
-        socket.emit('song:edit', { queueId: first.id, songName: nextTitle }, (ack) => {
-          tpSongEditForm.classList.add('hidden');
-          if (ack?.state) {
-            songState = ack.state;
-            renderSongOps();
-          }
-        });
       });
 
       btnWheelTrigger.addEventListener('click', () => {

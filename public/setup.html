@@ -1000,12 +1000,12 @@
           </div>
 
           <div class="field-group" style="margin-bottom: 0;">
-            <label class="field-label" for="input-wheel-obs-url">Link OBS đồng bộ duy nhất (Bảng giá hát + Hàng chờ + Vòng quay Agent)</label>
+            <label class="field-label" for="input-wheel-obs-url">Link OBS đồng bộ duy nhất (Thông báo TTS + Hàng chờ + Vòng quay Agent)</label>
             <div class="input-row">
               <input id="input-wheel-obs-url" type="text" class="input mono" readonly aria-label="URL OBS đồng bộ tất cả Overlay" />
               <button id="btn-copy-wheel-url" type="button" class="btn btn-sm btn-sky">Sao chép URL</button>
             </div>
-            <p class="panel-meta">Thêm 1 Browser Source duy nhất là đủ (1920×1080). Tùy chọn: <span class="mono">?hide=song</span>, <span class="mono">?hide=queue</span>, <span class="mono">?hide=wheel</span>, <span class="mono">?showWheel=1</span> · Hoặc tách riêng: <a href="/valorant-wheel.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-wheel</a> · <a href="/valorant-queue.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-queue</a></p>
+            <p class="panel-meta">Thêm 1 Browser Source duy nhất là đủ (1920×1080). Tùy chọn: <span class="mono">?hide=alerts</span>, <span class="mono">?hide=queue</span>, <span class="mono">?hide=wheel</span>, <span class="mono">?showWheel=1</span> · Hoặc tách riêng: <a href="/valorant-wheel.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-wheel</a> · <a href="/valorant-queue.html" target="_blank" rel="noopener" class="mono" style="color: #7dd3fc;">/valorant-queue</a></p>
           </div>
 
           <div id="wheel-feedback" class="notice hidden" role="status"></div>
@@ -1055,7 +1055,7 @@
             <span id="webhook-status-label" class="panel-meta">Kiểm tra...</span>
           </div>
           <p style="margin: 0 0 12px; font-size: 0.86rem; color: var(--text-secondary);">
-            Nhận thẳng payload donate mà không cần khóa bí mật. Hỗ trợ cả <span class="mono">POST /webhook/zypage</span> (≥ 15.000đ tự thêm thẳng vào hàng chờ hát).
+            Nhận thẳng payload donate mà không cần khóa bí mật. Hỗ trợ cả <span class="mono">POST /webhook/zypage</span> để đọc TTS và tích lũy vòng quay Agent.
           </p>
           <div class="input-row" style="margin-bottom: 10px;">
             <input id="input-webhook-url" type="text" class="input mono" readonly aria-label="URL Webhook Donate" />

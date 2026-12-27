@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Overlay Đồng Bộ All-in-One · TikTok LIVE</title>
-  <meta name="description" content="Overlay nền trong suốt đồng bộ Bảng giá hát, Hàng chờ Focus 90s, Thanh tiến độ & Vòng quay Agent VALORANT 10s trong cùng 1 link OBS." />
+  <meta name="description" content="Overlay nền trong suốt đồng bộ thông báo TTS, Hàng chờ & Vòng quay Agent VALORANT 10s trong cùng 1 link OBS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
@@ -101,207 +101,6 @@
       overflow: hidden;
       background-clip: padding-box;
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
-    }
-
-    /* Song Price Board & Queue Widget */
-    .song-widget {
-      width: 372px;
-      max-width: calc(100vw - 40px);
-    }
-
-    .song-inner {
-      position: relative;
-      z-index: 1;
-      padding: 13px 15px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 11px;
-    }
-
-    .song-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .song-title-wrap {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      min-width: 0;
-    }
-
-    .mic-icon-svg {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-      color: var(--accent-emerald);
-    }
-
-    .song-title {
-      margin: 0;
-      font-size: 0.96rem;
-      font-weight: 800;
-      letter-spacing: 0.01em;
-      color: var(--text-primary);
-      white-space: nowrap;
-    }
-
-    .queue-badge {
-      padding: 3px 9px;
-      border-radius: 6px;
-      background-color: rgba(56, 189, 248, 0.16);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      color: #7dd3fc;
-      font-size: 0.76rem;
-      font-weight: 800;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    .queue-badge.is-paused {
-      background-color: rgba(71, 85, 105, 0.75);
-      border-color: rgba(148, 163, 184, 0.35);
-      color: #e2e8f0;
-    }
-
-    .price-list {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: rgba(2, 6, 23, 0.48);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-    }
-
-    .price-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.80rem;
-      line-height: 1.3;
-    }
-
-    .price-left {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
-
-    .price-coin {
-      color: var(--accent-gold);
-      font-weight: 700;
-      font-size: 0.75rem;
-      white-space: nowrap;
-    }
-
-    .price-reward {
-      color: var(--text-secondary);
-      font-size: 0.75rem;
-      text-align: right;
-      white-space: nowrap;
-    }
-
-    .queue-section-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.72rem;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--text-secondary);
-    }
-
-    .queue-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .queue-empty {
-      padding: 9px 10px;
-      border-radius: 9px;
-      border: 1px dashed rgba(255, 255, 255, 0.18);
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      text-align: center;
-    }
-
-    .queue-row {
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: rgba(15, 23, 42, 0.72);
-      border: 1.5px solid rgba(255, 255, 255, 0.14);
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      transition: border-color 200ms ease, box-shadow 200ms ease;
-    }
-
-    .focus-pulse {
-      border: 1.5px solid var(--accent-gold) !important;
-      animation: goldGlow 1.5s ease-in-out infinite alternate;
-    }
-
-    @keyframes goldGlow {
-      from { box-shadow: 0 0 6px rgba(250, 204, 21, 0.3); }
-      to   { box-shadow: 0 0 16px rgba(250, 204, 21, 0.85); }
-    }
-
-    .queue-row-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.76rem;
-    }
-
-    .queue-user {
-      font-weight: 700;
-      color: var(--text-primary);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .queue-tier {
-      font-size: 0.70rem;
-      font-weight: 700;
-      color: #fde68a;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    .queue-song {
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #e2e8f0;
-      word-break: break-word;
-    }
-
-    .queue-row.focus-pulse .queue-song {
-      color: var(--accent-gold);
-    }
-
-    .queue-focus-tag {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.69rem;
-      color: #fef08a;
-      margin-top: 1px;
-    }
-
-    .queue-song.is-missing {
-      color: #fca5a5;
-      font-style: italic;
     }
 
     /* Transient TTS Alert Card */
@@ -763,7 +562,6 @@
     .hidden { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
-      .focus-pulse { animation: none !important; }
       .alert-card, .progress-fill { transition: none; }
     }
   </style>
@@ -773,7 +571,7 @@
     Bấm 1 lần để bật âm thanh Overlay
   </button>
 
-  <!-- Zone 1: Bottom-Left — Alert Toast & Song Price Board -->
+  <!-- Zone 1: Bottom-Left — Alert Toast -->
   <main id="overlay-stage" class="stage">
     <article id="alert-card" class="hud-card alert-card" aria-live="polite" aria-atomic="true">
       <div class="alert-inner">
@@ -785,47 +583,6 @@
         <p id="alert-body" class="alert-body"></p>
       </div>
     </article>
-
-    <section id="song-board" class="hud-card song-widget" aria-label="Bảng Giá Hát và Hàng Chờ">
-      <div class="song-inner">
-        <header class="song-header">
-          <div class="song-title-wrap">
-            <svg class="mic-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-              <line x1="12" x2="12" y1="19" y2="22"/>
-            </svg>
-            <h1 class="song-title">Bảng Giá Hát</h1>
-          </div>
-          <span id="song-queue-badge" class="queue-badge mono">0/3</span>
-        </header>
-
-        <div id="price-list" class="price-list">
-          <div class="price-row">
-            <span class="price-left">Mũ lưỡi trai <span class="price-coin mono">99 Xu</span></span>
-            <span class="price-reward">1 đoạn VN</span>
-          </div>
-          <div class="price-row">
-            <span class="price-left">Sushi ca hát <span class="price-coin mono">299 Xu</span></span>
-            <span class="price-reward">1 bài VN / 1 đoạn ngoại</span>
-          </div>
-          <div class="price-row">
-            <span class="price-left">Vương miện rồng <span class="price-coin mono">500 Xu</span></span>
-            <span class="price-reward">Cả bài ngoại VIP</span>
-          </div>
-        </div>
-
-        <div class="queue-section-label">
-          <span>Hàng chờ hát</span>
-          <span id="song-status-label" style="text-transform: none; letter-spacing: 0.01em;">Sẵn sàng</span>
-        </div>
-
-        <div id="song-queue-list" class="queue-list" aria-live="polite">
-          <div class="queue-empty">Tặng đúng quà hát rồi comment tên bài trong 90s</div>
-        </div>
-        <div id="song-full-banner" class="hidden" style="margin-top:6px;padding:6px 10px;border-radius:8px;border:1px solid rgba(250,204,21,0.55);background:rgba(185,28,28,0.36);color:#fef08a;font-size:0.76rem;font-weight:700;text-align:center;"></div>
-      </div>
-    </section>
   </main>
 
   <!-- Zone 2: Top-Right — VALORANT Queue Progress Widget -->
@@ -942,7 +699,7 @@
           .map((s) => s.trim().toLowerCase())
           .filter(Boolean)
       );
-      const hideSong = hideSet.has('song') || params.get('view') === 'alerts';
+      const hideAlerts = hideSet.has('alerts');
       const hideQueue = hideSet.has('queue');
       const hideWheel = hideSet.has('wheel');
       const showWheelAlways = params.get('showWheel') === '1';
@@ -955,17 +712,12 @@
       const queueStage = document.getElementById('queue-stage');
       const wheelOverlayStage = document.getElementById('wheel-overlay-stage');
 
-      // Song / Alert elements
+      // Alert elements
       const card = document.getElementById('alert-card');
       const kindEl = document.getElementById('alert-kind');
       const userEl = document.getElementById('alert-user');
       const bodyEl = document.getElementById('alert-body');
       const unlockBtn = document.getElementById('btn-audio-unlock');
-      const songBoard = document.getElementById('song-board');
-      const songBadge = document.getElementById('song-queue-badge');
-      const songStatusLabel = document.getElementById('song-status-label');
-      const songQueueList = document.getElementById('song-queue-list');
-      const songFullBanner = document.getElementById('song-full-banner');
 
       // Queue Widget elements
       const vqBadgeEl = document.getElementById('vq-badge');
@@ -995,87 +747,10 @@
 
       if (params.get('pos') === 'top') stage.classList.add('is-top');
       if (params.get('align') === 'right') stage.classList.add('is-right');
-      if (hideSong) songBoard.classList.add('hidden');
-      if (params.get('view') === 'songs') card.classList.add('hidden');
+      if (hideAlerts) card.classList.add('hidden');
       if (hideQueue) queueStage.classList.add('hidden');
 
-      // ===================== 1. SONG QUEUE =====================
-      let songState = { enabled: true, maxQueue: 3, count: 0, queue: [] };
-
-      function renderSongQueue() {
-        const list = Array.isArray(songState.queue) ? songState.queue : [];
-        const maxQ = Number(songState.maxQueue) || 3;
-        songBadge.textContent = `${list.length}/${maxQ}`;
-        songBadge.classList.toggle('is-paused', !songState.enabled);
-
-        if (!songState.enabled) songStatusLabel.textContent = 'Tạm đóng';
-        else if (list.some((s) => s.focusActive)) songStatusLabel.textContent = 'Đang Focus 90s';
-        else if (list.length >= maxQ) songStatusLabel.textContent = 'Đã đầy';
-        else songStatusLabel.textContent = 'Sẵn sàng';
-
-        songQueueList.innerHTML = '';
-        if (list.length === 0) {
-          const empty = document.createElement('div');
-          empty.className = 'queue-empty';
-          empty.textContent = songState.enabled
-            ? 'Tặng đúng quà hát rồi comment tên bài trong 90s 🎶'
-            : 'Hàng chờ hát hiện đang tạm đóng.';
-          songQueueList.appendChild(empty);
-          return;
-        }
-
-        const now = Date.now();
-        list.forEach((slot, idx) => {
-          const row = document.createElement('div');
-          row.className = 'queue-row';
-          const isFocused = Boolean(slot.focusActive && slot.expireAt && slot.expireAt > now);
-          if (isFocused) row.classList.add('focus-pulse');
-
-          const top = document.createElement('div');
-          top.className = 'queue-row-top';
-          const userSpan = document.createElement('span');
-          userSpan.className = 'queue-user';
-          userSpan.textContent = `#${idx + 1} ${slot.giftIcon || '🎤'} ${slot.user || 'Khán giả'}`;
-          const tierSpan = document.createElement('span');
-          tierSpan.className = 'queue-tier';
-          tierSpan.textContent = slot.tierLabel || slot.giftName || '';
-          top.appendChild(userSpan);
-          top.appendChild(tierSpan);
-
-          const songSpan = document.createElement('div');
-          songSpan.className = 'queue-song';
-          songSpan.textContent = slot.songName || 'Đang chờ ghi tên bài...';
-          if (slot.focusExpired || slot.songName === 'Chưa ghi tên bài') {
-            songSpan.classList.add('is-missing');
-          }
-
-          row.appendChild(top);
-          row.appendChild(songSpan);
-
-          if (isFocused) {
-            const leftSec = Math.max(1, Math.ceil((slot.expireAt - now) / 1000));
-            const tag = document.createElement('div');
-            tag.className = 'queue-focus-tag mono';
-            const leftMsg = document.createElement('span');
-            leftMsg.textContent = '✨ Hãy comment tên bài hát!';
-            const countdown = document.createElement('span');
-            countdown.textContent = `${leftSec}s`;
-            tag.appendChild(leftMsg);
-            tag.appendChild(countdown);
-            row.appendChild(tag);
-          }
-
-          songQueueList.appendChild(row);
-        });
-      }
-
-      setInterval(() => {
-        if (Array.isArray(songState.queue) && songState.queue.some((s) => s.focusActive)) {
-          renderSongQueue();
-        }
-      }, 1000);
-
-      // ===================== 2. TTS ALERTS =====================
+      // ===================== 1. TTS ALERTS =====================
       const ttsQueue = [];
       let seqCounter = 0;
       let isPlaying = false;
@@ -1623,17 +1298,11 @@
         renderValorantWheel();
       }
 
-      renderSongQueue();
       drawStaticWheel('');
       renderValorantQueue();
       renderValorantWheel();
 
       // Initial HTTP sync
-      fetch('/song/state')
-        .then((r) => r.json())
-        .then((data) => { if (data && data.ok) { songState = data; renderSongQueue(); } })
-        .catch(() => {});
-
       const wheelQs = new URLSearchParams();
       if (poolQuery) wheelQs.set('pool', poolQuery);
       if (rolesQuery) wheelQs.set('roles', rolesQuery);
@@ -1645,7 +1314,7 @@
         .then((data) => { if (data && data.ok) applyWheelSnapshot(data); })
         .catch(() => {});
 
-      // Single unified Socket.io connection for Song + Queue + Wheel + Alerts
+      // Single unified Socket.io connection for Alerts + Queue + Wheel
       const socket = window.io({
         auth: { role: 'overlay' },
         query: {
@@ -1662,22 +1331,6 @@
       socket.on('disconnect', () => { wheelState.socketConnected = false; });
 
       socket.on('overlay_alert', enqueueAlert);
-
-      socket.on('song:updateQueue', (payload) => {
-        if (payload && typeof payload === 'object') {
-          songState = payload;
-          renderSongQueue();
-        }
-      });
-
-      let songFullTimer = null;
-      socket.on('song:queueFull', (payload) => {
-        if (!songFullBanner) return;
-        songFullBanner.textContent = payload?.message || 'Hàng chờ hát tạm đầy (3/3) — vui lòng chờ lượt sau!';
-        songFullBanner.classList.remove('hidden');
-        if (songFullTimer) clearTimeout(songFullTimer);
-        songFullTimer = setTimeout(() => songFullBanner.classList.add('hidden'), 5000);
-      });
 
       socket.on('valorant_wheel:init', applyWheelSnapshot);
       socket.on('valorant_wheel:state', applyWheelSnapshot);
