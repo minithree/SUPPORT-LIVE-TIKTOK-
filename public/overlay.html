@@ -4,24 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Overlay Đồng Bộ All-in-One · TikTok LIVE</title>
-  <meta name="description" content="Overlay nền trong suốt đồng bộ Bảng giá hát Noel, Hàng chờ Focus 90s, Thanh tiến độ & Vòng quay Agent VALORANT 10s trong cùng 1 link OBS." />
+  <meta name="description" content="Overlay nền trong suốt đồng bộ Bảng giá hát, Hàng chờ Focus 90s, Thanh tiến độ & Vòng quay Agent VALORANT 10s trong cùng 1 link OBS." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --card-bg: rgba(15, 23, 42, 0.80);
-      --card-border: rgba(255, 255, 255, 0.18);
+      --card-bg: rgba(9, 13, 22, 0.88);
+      --card-border: rgba(148, 163, 184, 0.28);
       --wheel-bg: rgba(9, 13, 22, 0.94);
       --panel-bg: rgba(15, 23, 42, 0.94);
       --border-subtle: rgba(148, 163, 184, 0.28);
       --border-active: rgba(250, 204, 21, 0.72);
       --border-locked: rgba(52, 211, 153, 0.76);
-      --xmas-red: #dc2626;
-      --xmas-burgundy: #b91c1c;
-      --xmas-pine: #15803d;
-      --xmas-gold: #facc15;
-      --xmas-snow: #f8fafc;
+      --accent-rose: #f43f5e;
+      --accent-gold: #fde047;
       --text-primary: #f8fafc;
       --text-secondary: #cbd5e1;
       --text-muted: #94a3b8;
@@ -44,7 +41,7 @@
       background-color: transparent !important;
       overflow: hidden;
       font-family: var(--font-sans);
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
     }
 
@@ -92,61 +89,18 @@
       z-index: 30;
     }
 
-    /* Noel Glassmorphism Card */
-    .xmas-card {
+    /* Clean Dark Glass Card */
+    .hud-card {
       background: var(--card-bg);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       border: 1.5px solid var(--card-border);
       border-radius: 14px;
-      padding-top: 4px;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       position: relative;
       overflow: hidden;
       background-clip: padding-box;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
-    }
-
-    .xmas-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: repeating-linear-gradient(
-        -45deg,
-        #dc2626,
-        #dc2626 10px,
-        #f8fafc 10px,
-        #f8fafc 20px
-      );
-      z-index: 2;
-    }
-
-    .snow-layer {
-      position: absolute;
-      inset: 4px 0 0 0;
-      pointer-events: none;
-      overflow: hidden;
-      z-index: 0;
-    }
-
-    .snowflake {
-      position: absolute;
-      top: -8px;
-      width: 3px;
-      height: 3px;
-      border-radius: 999px;
-      background: rgba(248, 250, 252, 0.55);
-      animation: snowFall linear infinite;
-    }
-
-    @keyframes snowFall {
-      0% { transform: translateY(-6px) translateX(0); opacity: 0; }
-      15% { opacity: 0.7; }
-      85% { opacity: 0.65; }
-      100% { transform: translateY(340px) translateX(10px); opacity: 0; }
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
     }
 
     /* Song Price Board & Queue Widget */
@@ -178,10 +132,11 @@
       min-width: 0;
     }
 
-    .santa-hat-svg {
-      width: 22px;
-      height: 22px;
+    .mic-icon-svg {
+      width: 20px;
+      height: 20px;
       flex-shrink: 0;
+      color: var(--accent-emerald);
     }
 
     .song-title {
@@ -189,16 +144,16 @@
       font-size: 0.96rem;
       font-weight: 800;
       letter-spacing: 0.01em;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       white-space: nowrap;
     }
 
     .queue-badge {
       padding: 3px 9px;
-      border-radius: 999px;
-      background-color: var(--xmas-burgundy);
-      border: 1px solid rgba(254, 202, 202, 0.35);
-      color: #ffffff;
+      border-radius: 6px;
+      background-color: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
       font-size: 0.76rem;
       font-weight: 800;
       white-space: nowrap;
@@ -236,11 +191,11 @@
       gap: 6px;
       min-width: 0;
       font-weight: 600;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
     }
 
     .price-coin {
-      color: var(--xmas-gold);
+      color: var(--accent-gold);
       font-weight: 700;
       font-size: 0.75rem;
       white-space: nowrap;
@@ -291,7 +246,7 @@
     }
 
     .focus-pulse {
-      border: 1.5px solid var(--xmas-gold) !important;
+      border: 1.5px solid var(--accent-gold) !important;
       animation: goldGlow 1.5s ease-in-out infinite alternate;
     }
 
@@ -310,7 +265,7 @@
 
     .queue-user {
       font-weight: 700;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -332,7 +287,7 @@
     }
 
     .queue-row.focus-pulse .queue-song {
-      color: var(--xmas-gold);
+      color: var(--accent-gold);
     }
 
     .queue-focus-tag {
@@ -385,7 +340,7 @@
     }
 
     .alert-kind { color: var(--accent-chat); }
-    .alert-card.type-gift .alert-kind { color: var(--xmas-gold); }
+    .alert-card.type-gift .alert-kind { color: var(--accent-gold); }
     .alert-card.type-donate .alert-kind { color: var(--accent-donate); }
 
     .alert-sep { color: #64748b; }
@@ -396,11 +351,11 @@
       font-size: 0.96rem;
       line-height: 1.38;
       font-weight: 600;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       word-break: break-word;
     }
 
-    /* VALORANT Queue Corner Widget (Noel) */
+    /* VALORANT Queue Corner Widget */
     .vq-card {
       width: 320px;
       max-width: calc(100vw - 40px);
@@ -426,7 +381,7 @@
       margin: 0;
       font-size: 0.88rem;
       font-weight: 800;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       display: flex;
       align-items: center;
       gap: 6px;
@@ -435,23 +390,25 @@
 
     .vq-badge {
       padding: 2px 8px;
-      border-radius: 999px;
-      background-color: var(--xmas-pine);
-      border: 1px solid rgba(187, 247, 208, 0.35);
-      color: #f8fafc;
+      border-radius: 6px;
+      background-color: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: #6ee7b7;
       font-size: 0.72rem;
       font-weight: 800;
       white-space: nowrap;
     }
 
     .vq-badge.is-waiting {
-      background-color: var(--xmas-burgundy);
-      border-color: rgba(254, 202, 202, 0.4);
+      background-color: rgba(250, 204, 21, 0.16);
+      border-color: rgba(250, 204, 21, 0.5);
+      color: var(--accent-gold);
     }
 
     .vq-badge.is-off {
-      background-color: rgba(71, 85, 105, 0.7);
-      border-color: rgba(148, 163, 184, 0.35);
+      background-color: rgba(71, 85, 105, 0.45);
+      border-color: rgba(148, 163, 184, 0.3);
+      color: var(--text-muted);
     }
 
     .progress-meta {
@@ -463,70 +420,38 @@
     }
 
     .progress-label { color: var(--text-secondary); }
-    .progress-value { color: var(--xmas-gold); }
+    .progress-value { color: var(--accent-gold); }
 
     .progress-wrap {
       position: relative;
-      padding: 4px 0;
+      padding: 2px 0;
     }
 
-    .xmas-progress-track {
+    .progress-track {
       width: 100%;
-      height: 16px;
-      background: rgba(255, 255, 255, 0.12);
+      height: 10px;
+      background: rgba(148, 163, 184, 0.20);
       border-radius: 999px;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.14);
     }
 
-    .xmas-progress-fill {
+    .progress-fill {
       height: 100%;
       width: 0%;
       border-radius: 999px;
-      background: repeating-linear-gradient(
-        -45deg,
-        #ef4444,
-        #ef4444 10px,
-        #f8fafc 10px,
-        #f8fafc 16px
-      );
-      background-size: 40px 40px;
-      animation: candyMove 1.2s linear infinite;
+      background: linear-gradient(90deg, #34d399, #fde047);
       transition: width 0.35s ease;
     }
 
-    @keyframes candyMove {
-      0% { background-position: 0 0; }
-      100% { background-position: 40px 0; }
-    }
-
-    .progress-marker {
-      position: absolute;
-      top: 50%;
-      left: 4%;
-      transform: translate(-50%, -50%);
-      font-size: 16px;
-      line-height: 1;
-      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-      transition: left 0.35s ease;
-      pointer-events: none;
-    }
-
     .ready-banner {
-      padding: 6px 10px;
+      padding: 7px 10px;
       border-radius: 9px;
-      background: rgba(185, 28, 28, 0.32);
-      border: 1.5px solid var(--xmas-gold);
-      color: var(--xmas-gold);
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      color: var(--accent-gold);
       font-size: 0.78rem;
       font-weight: 800;
       text-align: center;
-      animation: softPulse 1.5s ease-in-out infinite alternate;
-    }
-
-    @keyframes softPulse {
-      from { box-shadow: 0 0 4px rgba(250, 204, 21, 0.25); opacity: 0.9; }
-      to { box-shadow: 0 0 14px rgba(250, 204, 21, 0.72); opacity: 1; }
     }
 
     .vq-list {
@@ -557,13 +482,13 @@
     }
 
     .vq-item.is-next {
-      border-color: rgba(250, 204, 21, 0.55);
-      background: rgba(185, 28, 28, 0.20);
+      border-color: rgba(250, 204, 21, 0.5);
+      background: rgba(250, 204, 21, 0.10);
     }
 
     .vq-item-label {
       font-weight: 700;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -838,8 +763,8 @@
     .hidden { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
-      .snowflake, .focus-pulse, .xmas-progress-fill, .ready-banner { animation: none !important; }
-      .alert-card { transition: none; }
+      .focus-pulse { animation: none !important; }
+      .alert-card, .progress-fill { transition: none; }
     }
   </style>
 </head>
@@ -848,9 +773,9 @@
     Bấm 1 lần để bật âm thanh Overlay
   </button>
 
-  <!-- Zone 1: Bottom-Left — Alert Toast & Noel Song Price Board -->
+  <!-- Zone 1: Bottom-Left — Alert Toast & Song Price Board -->
   <main id="overlay-stage" class="stage">
-    <article id="alert-card" class="xmas-card alert-card" aria-live="polite" aria-atomic="true">
+    <article id="alert-card" class="hud-card alert-card" aria-live="polite" aria-atomic="true">
       <div class="alert-inner">
         <div class="alert-meta">
           <span id="alert-kind" class="alert-kind">BÌNH LUẬN</span>
@@ -861,32 +786,31 @@
       </div>
     </article>
 
-    <section id="song-board" class="xmas-card song-widget" aria-label="Bảng Giá Hát Noel và Hàng Chờ">
-      <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+    <section id="song-board" class="hud-card song-widget" aria-label="Bảng Giá Hát và Hàng Chờ">
       <div class="song-inner">
         <header class="song-header">
           <div class="song-title-wrap">
-            <svg class="santa-hat-svg" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path d="M5 21C7 10 15 5 24 8C26 9 27 11 27 13C24 11 20 12 18 16L17 21H5Z" fill="#dc2626"/>
-              <circle cx="27" cy="14" r="3" fill="#f8fafc"/>
-              <rect x="4" y="20" width="20" height="5" rx="2.5" fill="#f8fafc"/>
+            <svg class="mic-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" x2="12" y1="19" y2="22"/>
             </svg>
-            <h1 class="song-title">Bảng Giá Hát Noel</h1>
+            <h1 class="song-title">Bảng Giá Hát</h1>
           </div>
           <span id="song-queue-badge" class="queue-badge mono">0/3</span>
         </header>
 
         <div id="price-list" class="price-list">
           <div class="price-row">
-            <span class="price-left"><span>🧢</span> Mũ lưỡi trai <span class="price-coin mono">99 Xu</span></span>
+            <span class="price-left">Mũ lưỡi trai <span class="price-coin mono">99 Xu</span></span>
             <span class="price-reward">1 đoạn VN</span>
           </div>
           <div class="price-row">
-            <span class="price-left"><span>🍣</span> Sushi ca hát <span class="price-coin mono">299 Xu</span></span>
+            <span class="price-left">Sushi ca hát <span class="price-coin mono">299 Xu</span></span>
             <span class="price-reward">1 bài VN / 1 đoạn ngoại</span>
           </div>
           <div class="price-row">
-            <span class="price-left"><span>🐉</span> Vương miện rồng <span class="price-coin mono">500 Xu</span></span>
+            <span class="price-left">Vương miện rồng <span class="price-coin mono">500 Xu</span></span>
             <span class="price-reward">Cả bài ngoại VIP</span>
           </div>
         </div>
@@ -897,20 +821,19 @@
         </div>
 
         <div id="song-queue-list" class="queue-list" aria-live="polite">
-          <div class="queue-empty">Tặng đúng quà hát rồi comment tên bài trong 90s 🎶</div>
+          <div class="queue-empty">Tặng đúng quà hát rồi comment tên bài trong 90s</div>
         </div>
         <div id="song-full-banner" class="hidden" style="margin-top:6px;padding:6px 10px;border-radius:8px;border:1px solid rgba(250,204,21,0.55);background:rgba(185,28,28,0.36);color:#fef08a;font-size:0.76rem;font-weight:700;text-align:center;"></div>
       </div>
     </section>
   </main>
 
-  <!-- Zone 2: Top-Right — VALORANT Queue Progress Widget (Noel) -->
+  <!-- Zone 2: Top-Right — VALORANT Queue Progress Widget -->
   <aside id="queue-stage" class="queue-stage" aria-label="Hàng chờ quay Agent VALORANT">
-    <section id="vq-card" class="xmas-card vq-card">
-      <div id="vq-snow-layer" class="snow-layer" aria-hidden="true"></div>
+    <section id="vq-card" class="hud-card vq-card">
       <div class="vq-inner">
         <header class="vq-header">
-          <h2 class="vq-title">🎄 Quay Agent VALORANT</h2>
+          <h2 class="vq-title">Quay Agent VALORANT</h2>
           <span id="vq-badge" class="vq-badge mono">0 chờ</span>
         </header>
 
@@ -920,14 +843,13 @@
         </div>
 
         <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0" id="vq-progress-a11y">
-          <div class="xmas-progress-track">
-            <div id="vq-progress-fill" class="xmas-progress-fill"></div>
+          <div class="progress-track">
+            <div id="vq-progress-fill" class="progress-fill"></div>
           </div>
-          <span id="vq-progress-marker" class="progress-marker" aria-hidden="true">🎅</span>
         </div>
 
         <div id="vq-ready-banner" class="ready-banner hidden">
-          🎁 Ván sau: Quay Agent!
+          Ván sau: Quay Agent!
         </div>
 
         <div id="vq-queue-list" class="vq-list" aria-live="polite">
@@ -1044,14 +966,11 @@
       const songStatusLabel = document.getElementById('song-status-label');
       const songQueueList = document.getElementById('song-queue-list');
       const songFullBanner = document.getElementById('song-full-banner');
-      const snowLayer = document.getElementById('snow-layer');
 
       // Queue Widget elements
-      const vqSnowLayer = document.getElementById('vq-snow-layer');
       const vqBadgeEl = document.getElementById('vq-badge');
       const vqProgressValueEl = document.getElementById('vq-progress-value');
       const vqProgressFillEl = document.getElementById('vq-progress-fill');
-      const vqProgressMarkerEl = document.getElementById('vq-progress-marker');
       const vqProgressA11yEl = document.getElementById('vq-progress-a11y');
       const vqReadyBannerEl = document.getElementById('vq-ready-banner');
       const vqQueueListEl = document.getElementById('vq-queue-list');
@@ -1079,24 +998,6 @@
       if (hideSong) songBoard.classList.add('hidden');
       if (params.get('view') === 'songs') card.classList.add('hidden');
       if (hideQueue) queueStage.classList.add('hidden');
-
-      function populateSnow(target, count) {
-        if (!target) return;
-        for (let i = 0; i < count; i += 1) {
-          const flake = document.createElement('span');
-          flake.className = 'snowflake';
-          flake.style.left = `${(i * (92 / count) + 3) % 98}%`;
-          flake.style.animationDuration = `${6 + (i % 5) * 1.5}s`;
-          flake.style.animationDelay = `${-(i * 0.7)}s`;
-          flake.style.opacity = `${0.35 + (i % 3) * 0.18}`;
-          const size = 2 + (i % 2);
-          flake.style.width = `${size}px`;
-          flake.style.height = `${size}px`;
-          target.appendChild(flake);
-        }
-      }
-      populateSnow(snowLayer, 14);
-      populateSnow(vqSnowLayer, 10);
 
       // ===================== 1. SONG QUEUE =====================
       let songState = { enabled: true, maxQueue: 3, count: 0, queue: [] };
@@ -1577,8 +1478,6 @@
 
         vqProgressValueEl.textContent = `${progress}/${target}`;
         vqProgressFillEl.style.width = `${pct}%`;
-        vqProgressMarkerEl.style.left = `${Math.max(4, Math.min(96, pct))}%`;
-        vqProgressMarkerEl.textContent = pct >= 80 ? '⭐' : '🎅';
         vqProgressA11yEl.setAttribute('aria-valuemax', String(target));
         vqProgressA11yEl.setAttribute('aria-valuenow', String(progress));
 
@@ -1595,15 +1494,15 @@
 
         if (wheelState.currentSpin) {
           vqReadyBannerEl.classList.remove('hidden');
-          vqReadyBannerEl.textContent = `🎲 Đang quay Agent · ${wheelState.currentSpin.donor || 'Viewer'}...`;
+          vqReadyBannerEl.textContent = `Đang quay Agent · ${wheelState.currentSpin.donor || 'Viewer'}...`;
           vqBadgeEl.textContent = 'ĐANG QUAY';
           vqBadgeEl.classList.add('is-waiting');
         } else if (list.length > 0) {
           vqReadyBannerEl.classList.remove('hidden');
-          vqReadyBannerEl.textContent = '🎁 Ván sau: Quay Agent!';
+          vqReadyBannerEl.textContent = 'Ván sau: Quay Agent!';
         } else if (wheelState.lastResult) {
           vqReadyBannerEl.classList.remove('hidden');
-          vqReadyBannerEl.textContent = `🎉 Chốt: ${String(wheelState.lastResult.pickedAgent || '').toUpperCase()} (${wheelState.lastResult.pickedRole || 'Agent'})`;
+          vqReadyBannerEl.textContent = `Chốt: ${String(wheelState.lastResult.pickedAgent || '').toUpperCase()} (${wheelState.lastResult.pickedRole || 'Agent'})`;
         } else {
           vqReadyBannerEl.classList.add('hidden');
         }

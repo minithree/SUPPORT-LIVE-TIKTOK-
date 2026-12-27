@@ -3,20 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VALORANT Queue Overlay · Noel</title>
-  <meta name="description" content="Widget OBS nhỏ gọn theo phong cách Giáng sinh hiển thị thanh tiến độ Hoa hồng / TikTok X/50 và hàng chờ quay Agent VALORANT." />
+  <title>VALORANT Queue Overlay</title>
+  <meta name="description" content="Widget OBS nhỏ gọn hiển thị thanh tiến độ Hoa hồng / TikTok X/50 và hàng chờ quay Agent VALORANT." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --card-bg: rgba(15, 23, 42, 0.80);
-      --card-border: rgba(255, 255, 255, 0.18);
-      --xmas-red: #dc2626;
-      --xmas-burgundy: #b91c1c;
-      --xmas-pine: #15803d;
-      --xmas-gold: #facc15;
-      --xmas-snow: #f8fafc;
+      --card-bg: rgba(9, 13, 22, 0.88);
+      --card-border: rgba(148, 163, 184, 0.28);
+      --accent-rose: #f43f5e;
+      --accent-emerald: #10b981;
+      --accent-gold: #fde047;
+      --text-primary: #f8fafc;
       --text-secondary: #cbd5e1;
       --text-muted: #94a3b8;
       --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -34,7 +33,7 @@
       background-color: transparent !important;
       overflow: hidden;
       font-family: var(--font-sans);
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
     }
 
@@ -57,8 +56,8 @@
     .stage.is-left { align-items: flex-start; }
     .stage.is-bottom { justify-content: flex-end; }
 
-    /* Khung Glassmorphism phong cách Noel */
-    .xmas-card {
+    /* Clean Dark Glass Card */
+    .hud-card {
       width: 320px;
       max-width: calc(100vw - 36px);
       background: var(--card-bg);
@@ -66,55 +65,11 @@
       -webkit-backdrop-filter: blur(8px);
       border: 1.5px solid var(--card-border);
       border-radius: 14px;
-      padding-top: 4px;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       position: relative;
       overflow: hidden;
       background-clip: padding-box;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.46);
-    }
-
-    /* Viền kẹo gậy đỏ - trắng */
-    .xmas-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 4px;
-      background: repeating-linear-gradient(
-        -45deg,
-        #dc2626,
-        #dc2626 10px,
-        #f8fafc 10px,
-        #f8fafc 20px
-      );
-      z-index: 2;
-    }
-
-    .snow-layer {
-      position: absolute;
-      inset: 4px 0 0 0;
-      pointer-events: none;
-      overflow: hidden;
-      z-index: 0;
-    }
-
-    .snowflake {
-      position: absolute;
-      top: -6px;
-      width: 2.5px;
-      height: 2.5px;
-      border-radius: 999px;
-      background: rgba(248, 250, 252, 0.55);
-      animation: snowFall linear infinite;
-    }
-
-    @keyframes snowFall {
-      0% { transform: translateY(-6px) translateX(0); opacity: 0; }
-      20% { opacity: 0.7; }
-      85% { opacity: 0.65; }
-      100% { transform: translateY(240px) translateX(8px); opacity: 0; }
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
     }
 
     .card-inner {
@@ -137,7 +92,7 @@
       margin: 0;
       font-size: 0.88rem;
       font-weight: 800;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       display: flex;
       align-items: center;
       gap: 6px;
@@ -146,26 +101,28 @@
 
     .count-badge {
       padding: 2px 8px;
-      border-radius: 999px;
-      background-color: var(--xmas-pine);
-      border: 1px solid rgba(187, 247, 208, 0.35);
-      color: #f8fafc;
+      border-radius: 6px;
+      background-color: rgba(16, 185, 129, 0.18);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: #6ee7b7;
       font-size: 0.72rem;
       font-weight: 800;
       white-space: nowrap;
     }
 
     .count-badge.is-waiting {
-      background-color: var(--xmas-burgundy);
-      border-color: rgba(254, 202, 202, 0.4);
+      background-color: rgba(250, 204, 21, 0.16);
+      border-color: rgba(250, 204, 21, 0.5);
+      color: var(--accent-gold);
     }
 
     .count-badge.is-off {
-      background-color: rgba(71, 85, 105, 0.7);
-      border-color: rgba(148, 163, 184, 0.35);
+      background-color: rgba(71, 85, 105, 0.45);
+      border-color: rgba(148, 163, 184, 0.3);
+      color: var(--text-muted);
     }
 
-    /* Progress Bar kẹo gậy */
+    /* Progress Bar */
     .progress-meta {
       display: flex;
       align-items: center;
@@ -179,72 +136,40 @@
     }
 
     .progress-value {
-      color: var(--xmas-gold);
+      color: var(--accent-gold);
     }
 
     .progress-wrap {
       position: relative;
-      padding: 4px 0;
+      padding: 2px 0;
     }
 
-    .xmas-progress-track {
+    .progress-track {
       width: 100%;
-      height: 16px;
-      background: rgba(255, 255, 255, 0.12);
+      height: 10px;
+      background: rgba(148, 163, 184, 0.20);
       border-radius: 999px;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.14);
     }
 
-    .xmas-progress-fill {
+    .progress-fill {
       height: 100%;
       width: 0%;
       border-radius: 999px;
-      background: repeating-linear-gradient(
-        -45deg,
-        #ef4444,
-        #ef4444 10px,
-        #f8fafc 10px,
-        #f8fafc 16px
-      );
-      background-size: 40px 40px;
-      animation: candyMove 1.2s linear infinite;
+      background: linear-gradient(90deg, #34d399, #fde047);
       transition: width 0.35s ease;
-    }
-
-    @keyframes candyMove {
-      0% { background-position: 0 0; }
-      100% { background-position: 40px 0; }
-    }
-
-    .progress-marker {
-      position: absolute;
-      top: 50%;
-      left: 0%;
-      transform: translate(-50%, -50%);
-      font-size: 16px;
-      line-height: 1;
-      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
-      transition: left 0.35s ease;
-      pointer-events: none;
     }
 
     /* Ready Banner */
     .ready-banner {
-      padding: 6px 10px;
+      padding: 7px 10px;
       border-radius: 9px;
-      background: rgba(185, 28, 28, 0.32);
-      border: 1.5px solid var(--xmas-gold);
-      color: var(--xmas-gold);
-      font-size: 0.80rem;
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      color: var(--accent-gold);
+      font-size: 0.79rem;
       font-weight: 800;
       text-align: center;
-      animation: softPulse 1.5s ease-in-out infinite alternate;
-    }
-
-    @keyframes softPulse {
-      from { box-shadow: 0 0 4px rgba(250, 204, 21, 0.25); opacity: 0.88; }
-      to { box-shadow: 0 0 14px rgba(250, 204, 21, 0.72); opacity: 1; }
     }
 
     .queue-list {
@@ -275,13 +200,13 @@
     }
 
     .queue-item.is-next {
-      border-color: rgba(250, 204, 21, 0.55);
-      background: rgba(185, 28, 28, 0.20);
+      border-color: rgba(250, 204, 21, 0.5);
+      background: rgba(250, 204, 21, 0.10);
     }
 
     .queue-item-label {
       font-weight: 700;
-      color: var(--xmas-snow);
+      color: var(--text-primary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -301,17 +226,16 @@
     .hidden { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
-      .snowflake, .xmas-progress-fill, .ready-banner { animation: none !important; }
+      .progress-fill { transition: none; }
     }
   </style>
 </head>
 <body>
   <main id="queue-stage" class="stage">
-    <section class="xmas-card" aria-label="Hàng chờ quay Agent VALORANT">
-      <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+    <section class="hud-card" aria-label="Hàng chờ quay Agent VALORANT">
       <div class="card-inner">
         <header class="header">
-          <h1 class="title">🎄 Quay Agent VALORANT</h1>
+          <h1 class="title">Quay Agent VALORANT</h1>
           <span id="wheel-queue-badge" class="count-badge mono">0 chờ</span>
         </header>
 
@@ -321,14 +245,13 @@
         </div>
 
         <div class="progress-wrap" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0" id="progress-bar-a11y">
-          <div class="xmas-progress-track">
-            <div id="progress-fill" class="xmas-progress-fill"></div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
           </div>
-          <span id="progress-marker" class="progress-marker" aria-hidden="true">🎅</span>
         </div>
 
         <div id="ready-banner" class="ready-banner hidden">
-          🎁 Ván sau: Quay Agent!
+          Ván sau: Quay Agent!
         </div>
 
         <div id="wheel-queue-list" class="queue-list" aria-live="polite">
@@ -346,20 +269,9 @@
       if (params.get('align') === 'left') stage.classList.add('is-left');
       if (params.get('pos') === 'bottom') stage.classList.add('is-bottom');
 
-      const snowLayer = document.getElementById('snow-layer');
-      for (let i = 0; i < 12; i += 1) {
-        const flake = document.createElement('span');
-        flake.className = 'snowflake';
-        flake.style.left = `${(i * 8.5 + 4) % 97}%`;
-        flake.style.animationDuration = `${6.5 + (i % 4) * 1.4}s`;
-        flake.style.animationDelay = `${-(i * 0.8)}s`;
-        snowLayer.appendChild(flake);
-      }
-
       const badgeEl = document.getElementById('wheel-queue-badge');
       const progressValueEl = document.getElementById('progress-value');
       const progressFillEl = document.getElementById('progress-fill');
-      const progressMarkerEl = document.getElementById('progress-marker');
       const progressA11yEl = document.getElementById('progress-bar-a11y');
       const readyBannerEl = document.getElementById('ready-banner');
       const queueListEl = document.getElementById('wheel-queue-list');
@@ -378,10 +290,6 @@
 
         progressValueEl.textContent = `${progress}/${target}`;
         progressFillEl.style.width = `${pct}%`;
-        // Keep marker inside visible rounded track bounds
-        const markerPct = Math.max(4, Math.min(96, pct));
-        progressMarkerEl.style.left = `${markerPct}%`;
-        progressMarkerEl.textContent = pct >= 80 ? '⭐' : '🎅';
         progressA11yEl.setAttribute('aria-valuemax', String(target));
         progressA11yEl.setAttribute('aria-valuenow', String(progress));
 
@@ -400,15 +308,15 @@
         const lastResult = state.lastResult || null;
         if (currentSpin) {
           readyBannerEl.classList.remove('hidden');
-          readyBannerEl.textContent = `🎲 Đang quay Agent · ${currentSpin.donor || 'Viewer'}...`;
+          readyBannerEl.textContent = `Đang quay Agent · ${currentSpin.donor || 'Viewer'}...`;
           badgeEl.textContent = 'ĐANG QUAY';
           badgeEl.classList.add('is-waiting');
         } else if (list.length > 0) {
           readyBannerEl.classList.remove('hidden');
-          readyBannerEl.textContent = '🎁 Ván sau: Quay Agent!';
+          readyBannerEl.textContent = 'Ván sau: Quay Agent!';
         } else if (lastResult) {
           readyBannerEl.classList.remove('hidden');
-          readyBannerEl.textContent = `🎉 Chốt: ${String(lastResult.pickedAgent || '').toUpperCase()} (${lastResult.pickedRole || 'Agent'})`;
+          readyBannerEl.textContent = `Chốt: ${String(lastResult.pickedAgent || '').toUpperCase()} (${lastResult.pickedRole || 'Agent'})`;
         } else {
           readyBannerEl.classList.add('hidden');
         }
