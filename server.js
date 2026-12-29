@@ -77,6 +77,13 @@ import {
 import { ReconnectController } from './lib/reconnect.js';
 import { SessionLeaderboard } from './lib/leaderboard.js';
 import { GiftSpeechBatcher } from './lib/giftBatcher.js';
+import {
+  DEFAULT_DISCORD_SOURCES,
+  DiscordVoiceBotManager,
+  normalizeDiscordSources,
+  sanitizeDiscordChannelId,
+} from './lib/discordVoiceBot.js';
+import { createDiscordBotRouter } from './routes/discordBot.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -138,6 +145,8 @@ const DEFAULT_CONFIG = {
   valorantWheelExcluded: [],
   minGiftCoinsForTts: 1,
   giftBatchWindowSec: 3,
+  discordChannelId: sanitizeDiscordChannelId(process.env.DISCORD_VOICE_CHANNEL_ID || ''),
+  discordSources: { ...DEFAULT_DISCORD_SOURCES },
 };
 
 function loadGiftsStore() {
@@ -232,6 +241,12 @@ function sanitizeConfig(raw, base = DEFAULT_CONFIG) {
       const n = Number(raw?.giftBatchWindowSec ?? base.giftBatchWindowSec ?? 3);
       return Number.isFinite(n) && n >= 0 && n <= 15 ? Math.round(n) : 3;
     })(),
+    discordChannelId: raw?.discordChannelId !== undefined
+      ? sanitizeDiscordChannelId(raw.discordChannelId)
+      : sanitizeDiscordChannelId(base.discordChannelId),
+    discordSources: raw?.discordSources !== undefined
+      ? normalizeDiscordSources(raw.discordSources, base.discordSources)
+      : normalizeDiscordSources(base.discordSources),
   };
 }
 
@@ -279,8 +294,19 @@ const giftSpeechBatcher = new GiftSpeechBatcher({
       spokenText,
       meta: { giftId, giftName, repeatCount: totalCount, diamondCount },
     });
+    forwardToDiscordVoice({ type: 'gift', user, text: spokenText });
   },
 });
+
+let discordBot = null;
+
+function forwardToDiscordVoice({ type, user, text }) {
+  try {
+    discordBot?.enqueueSpeech({ type, user, text });
+  } catch {
+    // Isolate Discord errors so Web Overlay and PC Player remain unaffected
+  }
+}
 
 const wheelManager = new ValorantWheelManager({
   enabled: activeConfig.valorantWheelEnabled,
@@ -575,6 +601,7 @@ function getSseSnapshot() {
     teleprompterEnabled: Boolean(activeConfig.teleprompterEnabled),
     teleprompterClients: countAuthedTeleprompters(),
     valorantWheel: getValorantWheelState(),
+    discordBot: discordBot ? discordBot.getState() : null,
     memberGreeting: memberTracker.getStats(),
     reconnect: reconnectController.getStatus(),
     leaderboard: sessionLeaderboard.getSummary(3),
@@ -724,6 +751,16 @@ async function processLiveSpeechQueue() {
     broadcastStatus();
   }
 }
+
+discordBot = new DiscordVoiceBotManager({
+  channelId: activeConfig.discordChannelId,
+  sources: activeConfig.discordSources,
+  synthesizeAudio: (text) => synthesizeSpeechWithActiveConfig(text),
+  onStatusChange: (botState) => {
+    io.emit('discord:status', botState);
+    broadcastStatus();
+  },
+});
 
 function enqueueLiveSpeech({ type, user = '', text }) {
   const cleanText = sanitizeForSpeech(text, Math.max(240, activeConfig.maxCommentLength + 60));
@@ -922,6 +959,7 @@ function dispatchDonateAlert({ donor, amount, message, coins = 0 }) {
     spokenText,
     meta: { amount: Number(amount) || 0, coins: Number(coins) || 0 },
   });
+  forwardToDiscordVoice({ type: 'donate', user: cleanDonor, text: spokenText });
 
   if (activeConfig.valorantWheelEnabled && ((Number(coins) || 0) > 0 || (Number(amount) || 0) > 0)) {
     handleValorantWheelTrigger({
@@ -1325,6 +1363,7 @@ async function connectTikTok(rawUsername, { isAutoReconnect = false } = {}) {
       rawText: boundedText,
       spokenText,
     });
+    forwardToDiscordVoice({ type: 'comment', user: displayUser, text: spokenText });
   });
 
   conn.on(WebcastEvent.GIFT, (data) => {
@@ -1429,6 +1468,14 @@ io.on('connection', (socket) => {
   const role = String(socket.handshake.auth?.role || socket.handshake.query?.role || 'teleprompter')
     .trim()
     .toLowerCase();
+
+  if (role === 'setup') {
+    socket.join('setup_clients');
+    if (discordBot) {
+      socket.emit('discord:status', discordBot.getState());
+    }
+    return;
+  }
 
   if (role === 'overlay') {
     socket.join('overlay_clients');
@@ -1696,6 +1743,7 @@ app.get('/api/health', (_req, res) => {
     valorantWheelProgress: wheelManager.progress,
     valorantWheelClients: countValorantWheelClients(),
     valorantQueueClients: countValorantQueueClients(),
+    discordBot: discordBot ? discordBot.getState() : null,
     memberGreeting: memberTracker.getStats(),
     watchdog: silenceWatchdog.getSnapshot(),
   });
@@ -1748,6 +1796,17 @@ app.use('/valorant', createValorantWheelRouter({
   triggerSpin: (overrides) => handleValorantWheelSpinNext(overrides),
   skipNext: () => handleValorantWheelSkip(),
   addProgress: (payload) => handleValorantRoseProgress(payload),
+}));
+
+app.use('/api/discord-bot', createDiscordBotRouter({
+  discordBot,
+  onPersistConfig: ({ channelId, sources }) => {
+    activeConfig = saveConfigStore({
+      ...activeConfig,
+      discordChannelId: channelId,
+      discordSources: sources,
+    });
+  },
 }));
 
 app.post('/api/config', (req, res) => {
@@ -2252,6 +2311,7 @@ app.post('/api/test', async (req, res) => {
     if (activeConfig.enabledEvents.chat) {
       liveQueued = enqueueLiveSpeech({ type: 'chat', user, text: spokenText });
     }
+    forwardToDiscordVoice({ type: 'comment', user, text: spokenText });
   } else {
     stats.filtered += 1;
     pushLog({ type: 'chat', user, text: rawText, status: 'filtered' });
@@ -2467,3 +2527,9 @@ server.listen(PORT, HOST, () => {
     });
   }
 });
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    discordBot?.stop().catch(() => {});
+  });
+}

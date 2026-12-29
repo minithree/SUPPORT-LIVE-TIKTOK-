@@ -1011,6 +1011,74 @@
           <div id="wheel-feedback" class="notice hidden" role="status"></div>
         </section>
 
+        <section id="discord-voice-bot" class="panel" aria-labelledby="discord-bot-heading">
+          <div class="panel-header">
+            <h2 id="discord-bot-heading" class="panel-title">Bot Discord Voice (TTS kênh thoại)</h2>
+            <span id="discord-status-badge" class="panel-meta status-muted">Offline</span>
+          </div>
+
+          <div class="toggle-list" style="margin-bottom: 12px;">
+            <div class="toggle-item">
+              <div class="toggle-label-wrap">
+                <span class="toggle-title">Bật / Tắt Bot Discord Voice</span>
+                <span id="discord-status-sub" class="toggle-desc">Tự đăng nhập và vào kênh voice mà không cần restart server</span>
+              </div>
+              <label class="switch" aria-label="Bật Bot Discord Voice">
+                <input id="toggle-discord-bot" type="checkbox" />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+              <label class="field-label" for="input-discord-token" style="margin-bottom: 0;">Discord Bot Token</label>
+              <span id="discord-token-badge" class="panel-meta status-muted">Chưa đặt</span>
+            </div>
+            <div class="input-row">
+              <input id="input-discord-token" type="password" autocomplete="new-password" class="input mono" placeholder="Để trống nếu đã đặt DISCORD_BOT_TOKEN trên Railway" />
+              <button id="btn-discord-clear-token" type="button" class="btn btn-sm btn-danger hidden">Xóa RAM</button>
+            </div>
+            <p class="panel-meta" style="margin-top: 5px;">Ưu tiên biến môi trường <span class="mono">DISCORD_BOT_TOKEN</span> trên Railway. Token nhập qua web chỉ giữ trong RAM máy chủ và không bao giờ hiển thị lại.</p>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="input-discord-channel-id">Voice Channel ID (kênh bot sẽ join)</label>
+            <input id="input-discord-channel-id" type="text" inputmode="numeric" class="input mono" placeholder="vd: 123456789012345678" />
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Nguồn đọc vào kênh Voice</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; color: var(--text-secondary);">
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input id="chk-discord-donate" type="checkbox" checked /> Donate Zypage
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input id="chk-discord-gift" type="checkbox" checked /> Gift TikTok
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input id="chk-discord-comment" type="checkbox" /> Comment
+              </label>
+            </div>
+          </div>
+
+          <div class="storage-box" style="margin-bottom: 12px;">
+            <div class="storage-top">
+              <span id="discord-channel-info" class="storage-meta">Chưa kết nối kênh thoại</span>
+              <span id="discord-queue-info" class="mono storage-meta">Hàng đợi: 0/10</span>
+            </div>
+            <div id="discord-current-text" class="storage-meta" style="margin-top: 4px;">Đang rảnh.</div>
+          </div>
+
+          <div class="sim-grid" style="margin-top: 0; margin-bottom: 0;">
+            <button id="btn-discord-save" type="button" class="btn btn-sm btn-sky" style="grid-column: 1 / -1;">Lưu cấu hình Discord</button>
+            <button id="btn-discord-skip" type="button" class="btn btn-sm" disabled>Skip câu đang đọc</button>
+            <button id="btn-discord-clear-queue" type="button" class="btn btn-sm btn-danger">Clear Queue</button>
+          </div>
+
+          <div id="discord-feedback" class="notice hidden" role="status"></div>
+        </section>
+
         <section id="live-feed" class="panel" aria-labelledby="feed-heading">
           <div class="panel-header">
             <h2 id="feed-heading" class="panel-title">Hàng đợi & Nhật ký realtime</h2>
@@ -1067,6 +1135,7 @@
     </div>
   </main>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script>
     (function () {
       const setupState = {
@@ -1176,6 +1245,23 @@
         inputWheelObsUrl: document.getElementById('input-wheel-obs-url'),
         btnCopyWheelUrl: document.getElementById('btn-copy-wheel-url'),
         wheelFeedback: document.getElementById('wheel-feedback'),
+        discordStatusBadge: document.getElementById('discord-status-badge'),
+        discordStatusSub: document.getElementById('discord-status-sub'),
+        toggleDiscordBot: document.getElementById('toggle-discord-bot'),
+        discordTokenBadge: document.getElementById('discord-token-badge'),
+        inputDiscordToken: document.getElementById('input-discord-token'),
+        btnDiscordClearToken: document.getElementById('btn-discord-clear-token'),
+        inputDiscordChannelId: document.getElementById('input-discord-channel-id'),
+        chkDiscordDonate: document.getElementById('chk-discord-donate'),
+        chkDiscordGift: document.getElementById('chk-discord-gift'),
+        chkDiscordComment: document.getElementById('chk-discord-comment'),
+        discordChannelInfo: document.getElementById('discord-channel-info'),
+        discordQueueInfo: document.getElementById('discord-queue-info'),
+        discordCurrentText: document.getElementById('discord-current-text'),
+        btnDiscordSave: document.getElementById('btn-discord-save'),
+        btnDiscordSkip: document.getElementById('btn-discord-skip'),
+        btnDiscordClearQueue: document.getElementById('btn-discord-clear-queue'),
+        discordFeedback: document.getElementById('discord-feedback'),
       };
 
       function showNotice(box, message, variant) {
@@ -1829,6 +1915,9 @@
           if (data.valorantWheel) {
             renderValorantWheelState(data.valorantWheel);
           }
+          if (data.discordBot) {
+            renderDiscordBotState(data.discordBot, { hydrateInputs: true });
+          }
           if (data.leaderboard) {
             renderSetupLeaderboard(data.leaderboard);
           }
@@ -1850,6 +1939,9 @@
           }
           if (snap.valorantWheel) {
             renderValorantWheelState(snap.valorantWheel);
+          }
+          if (snap.discordBot) {
+            renderDiscordBotState(snap.discordBot, { hydrateInputs: false });
           }
           if (snap.leaderboard) {
             renderSetupLeaderboard(snap.leaderboard);
@@ -2454,8 +2546,201 @@
         });
       }
 
+      function renderDiscordBotState(bot, opts = {}) {
+        if (!bot || !el.discordStatusBadge) return;
+        const hydrate = Boolean(opts.hydrateInputs);
+        const status = String(bot.status || 'offline');
+        const label = String(bot.statusLabel || 'Offline');
+
+        el.discordStatusBadge.textContent = label;
+        let cls = 'panel-meta status-muted';
+        if (status === 'connected' || status === 'speaking') cls = 'panel-meta status-ok';
+        else if (status === 'connecting' || status === 'reconnecting') cls = 'panel-meta status-warn';
+        else if (status === 'error') cls = 'panel-meta status-err';
+        el.discordStatusBadge.className = cls;
+
+        if (el.toggleDiscordBot) {
+          el.toggleDiscordBot.checked = Boolean(bot.enabled) || status === 'connecting' || status === 'reconnecting';
+        }
+        if (el.discordTokenBadge) {
+          if (bot.tokenSource === 'env') {
+            el.discordTokenBadge.textContent = 'ENV Railway';
+            el.discordTokenBadge.className = 'panel-meta status-ok';
+          } else if (bot.tokenSource === 'config') {
+            el.discordTokenBadge.textContent = 'Đã lưu RAM';
+            el.discordTokenBadge.className = 'panel-meta status-warn';
+          } else {
+            el.discordTokenBadge.textContent = 'Chưa đặt';
+            el.discordTokenBadge.className = 'panel-meta status-muted';
+          }
+        }
+        if (el.btnDiscordClearToken) {
+          el.btnDiscordClearToken.classList.toggle('hidden', bot.tokenSource !== 'config');
+        }
+
+        if (hydrate) {
+          if (el.inputDiscordChannelId && !el.inputDiscordChannelId.matches(':focus')) {
+            el.inputDiscordChannelId.value = bot.channelId || '';
+          }
+          if (bot.sources) {
+            if (el.chkDiscordDonate) el.chkDiscordDonate.checked = Boolean(bot.sources.donate);
+            if (el.chkDiscordGift) el.chkDiscordGift.checked = Boolean(bot.sources.gift);
+            if (el.chkDiscordComment) el.chkDiscordComment.checked = Boolean(bot.sources.comment);
+          }
+        }
+
+        if (el.discordChannelInfo) {
+          if (bot.channelName) {
+            el.discordChannelInfo.textContent = (bot.guildName ? bot.guildName + ' · #' : '#') + bot.channelName;
+          } else if (bot.lastError) {
+            el.discordChannelInfo.textContent = bot.lastError;
+          } else {
+            el.discordChannelInfo.textContent = 'Chưa kết nối kênh thoại';
+          }
+        }
+        if (el.discordQueueInfo) {
+          el.discordQueueInfo.textContent = `Hàng đợi: ${Number(bot.queueLength) || 0}/${Number(bot.maxQueue) || 10}`;
+        }
+        if (el.discordCurrentText) {
+          el.discordCurrentText.textContent = bot.currentText
+            ? `Đang đọc: "${bot.currentText}"`
+            : 'Đang rảnh.';
+        }
+        if (el.btnDiscordSkip) {
+          el.btnDiscordSkip.disabled = !bot.currentText;
+        }
+      }
+
+      async function loadDiscordBotState() {
+        try {
+          const res = await apiFetch('/api/discord-bot/state');
+          renderDiscordBotState(res, { hydrateInputs: true });
+        } catch {}
+      }
+
+      function connectDiscordSocket() {
+        if (typeof window.io !== 'function') return;
+        const sock = window.io({
+          auth: { role: 'setup' },
+          query: { role: 'setup' },
+          reconnection: true,
+          reconnectionDelay: 1500,
+        });
+        sock.on('discord:status', (payload) => {
+          renderDiscordBotState(payload, { hydrateInputs: false });
+        });
+      }
+
+      if (el.btnDiscordSave) {
+        el.btnDiscordSave.addEventListener('click', async () => {
+          hideNotice(el.discordFeedback);
+          const payload = {
+            channelId: el.inputDiscordChannelId ? el.inputDiscordChannelId.value.trim() : '',
+            sources: {
+              donate: Boolean(el.chkDiscordDonate?.checked),
+              gift: Boolean(el.chkDiscordGift?.checked),
+              comment: Boolean(el.chkDiscordComment?.checked),
+            },
+          };
+          const rawToken = el.inputDiscordToken ? el.inputDiscordToken.value.trim() : '';
+          if (rawToken) payload.token = rawToken;
+          try {
+            const res = await apiFetch('/api/discord-bot/config', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            if (el.inputDiscordToken) el.inputDiscordToken.value = '';
+            renderDiscordBotState(res, { hydrateInputs: true });
+            showNotice(el.discordFeedback, 'Đã lưu cấu hình Bot Discord Voice (token không hiển thị lại).', 'ok');
+          } catch (err) {
+            showNotice(el.discordFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.btnDiscordClearToken) {
+        el.btnDiscordClearToken.addEventListener('click', async () => {
+          hideNotice(el.discordFeedback);
+          try {
+            const res = await apiFetch('/api/discord-bot/config', {
+              method: 'POST',
+              body: JSON.stringify({ clearToken: true }),
+            });
+            renderDiscordBotState(res, { hydrateInputs: false });
+            showNotice(el.discordFeedback, 'Đã xóa token tạm trong RAM.', 'info');
+          } catch (err) {
+            showNotice(el.discordFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.toggleDiscordBot) {
+        el.toggleDiscordBot.addEventListener('change', async () => {
+          hideNotice(el.discordFeedback);
+          const wantEnabled = el.toggleDiscordBot.checked;
+          const body = { enabled: wantEnabled };
+          if (wantEnabled) {
+            const chId = el.inputDiscordChannelId ? el.inputDiscordChannelId.value.trim() : '';
+            const rawToken = el.inputDiscordToken ? el.inputDiscordToken.value.trim() : '';
+            if (chId) body.channelId = chId;
+            if (rawToken) body.token = rawToken;
+          }
+          el.toggleDiscordBot.disabled = true;
+          try {
+            const res = await apiFetch('/api/discord-bot/toggle', {
+              method: 'POST',
+              body: JSON.stringify(body),
+            });
+            if (el.inputDiscordToken && body.token) el.inputDiscordToken.value = '';
+            renderDiscordBotState(res, { hydrateInputs: false });
+            showNotice(
+              el.discordFeedback,
+              wantEnabled ? `Đã kết nối: ${res.statusLabel}` : 'Bot Discord đã rời kênh voice và dọn hàng đợi.',
+              wantEnabled ? 'ok' : 'info'
+            );
+          } catch (err) {
+            el.toggleDiscordBot.checked = !wantEnabled;
+            showNotice(el.discordFeedback, err.message, 'err');
+            void loadDiscordBotState();
+          } finally {
+            el.toggleDiscordBot.disabled = false;
+          }
+        });
+      }
+
+      if (el.btnDiscordSkip) {
+        el.btnDiscordSkip.addEventListener('click', async () => {
+          hideNotice(el.discordFeedback);
+          try {
+            const res = await apiFetch('/api/discord-bot/skip', { method: 'POST' });
+            renderDiscordBotState(res, { hydrateInputs: false });
+            showNotice(el.discordFeedback, res.ok ? 'Đã bỏ qua câu đang đọc.' : 'Hiện không có câu nào đang đọc.', 'info');
+          } catch (err) {
+            showNotice(el.discordFeedback, err.message, 'err');
+          }
+        });
+      }
+
+      if (el.btnDiscordClearQueue) {
+        el.btnDiscordClearQueue.addEventListener('click', async () => {
+          hideNotice(el.discordFeedback);
+          try {
+            const res = await apiFetch('/api/discord-bot/clear', {
+              method: 'POST',
+              body: JSON.stringify({ stopCurrent: true }),
+            });
+            renderDiscordBotState(res, { hydrateInputs: false });
+            showNotice(el.discordFeedback, `Đã dọn sạch hàng đợi Discord (${res.cleared || 0} câu chờ).`, 'info');
+          } catch (err) {
+            showNotice(el.discordFeedback, err.message, 'err');
+          }
+        });
+      }
+
       initWebhookGuide();
       void loadInitialConfigAndGifts();
+      void loadDiscordBotState();
+      connectDiscordSocket();
       connectSse();
     })();
   </script>

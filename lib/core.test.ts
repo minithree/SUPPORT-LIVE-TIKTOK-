@@ -51,6 +51,15 @@ import {
   convertAmountVndToCoins,
   isWheelProgressGift,
 } from './valorantWheel.js';
+import {
+  DiscordVoiceBotManager,
+  DiscordVoiceQueue,
+  MAX_DISCORD_QUEUE,
+  formatDiscordStatusLabel,
+  resolveDiscordToken,
+  sanitizeDiscordChannelId,
+  shouldForwardDiscordEvent,
+} from './discordVoiceBot.js';
 
 test('Teleprompter auth enforces TELEPROMPTER_KEY, gating prevents token burn when OFF, and overlay filters < 2 chars', () => {
   assert.equal(verifyTeleprompterKey('secret123', '').authorized, false);
@@ -632,6 +641,131 @@ test('SessionLeaderboard ranks top 3 by coins/VND and GiftSpeechBatcher merges r
   batcher.flushAll();
   assert.equal(flushed.length, 1);
   assert.equal(flushed[0].totalCount, 5);
+});
+
+test('DiscordVoiceBot helpers enforce env token priority, Snowflake validation, source toggles, and FIFO cap', () => {
+  assert.deepEqual(
+    resolveDiscordToken({ envToken: 'env-tok', runtimeToken: 'web-tok' }),
+    { token: 'env-tok', source: 'env', hasToken: true }
+  );
+  assert.deepEqual(
+    resolveDiscordToken({ envToken: '', runtimeToken: 'web-tok' }),
+    { token: 'web-tok', source: 'config', hasToken: true }
+  );
+  assert.deepEqual(
+    resolveDiscordToken({ envToken: '', runtimeToken: '' }),
+    { token: '', source: 'none', hasToken: false }
+  );
+
+  assert.equal(sanitizeDiscordChannelId('123456789012345678'), '123456789012345678');
+  assert.equal(sanitizeDiscordChannelId('not-a-channel'), '');
+
+  assert.equal(shouldForwardDiscordEvent({ enabled: false, sources: { donate: true, gift: true, comment: true }, eventType: 'donate' }), false);
+  assert.equal(shouldForwardDiscordEvent({ enabled: true, sources: { donate: true, gift: true, comment: false }, eventType: 'donate' }), true);
+  assert.equal(shouldForwardDiscordEvent({ enabled: true, sources: { donate: true, gift: true, comment: false }, eventType: 'gift' }), true);
+  assert.equal(shouldForwardDiscordEvent({ enabled: true, sources: { donate: true, gift: true, comment: false }, eventType: 'comment' }), false);
+  assert.equal(shouldForwardDiscordEvent({ enabled: true, sources: { donate: true, gift: true, comment: true }, eventType: 'chat' }), true);
+
+  assert.equal(formatDiscordStatusLabel({ status: 'connected', channelName: 'Live Voice' }), 'Đang ở kênh Live Voice');
+  assert.equal(formatDiscordStatusLabel({ status: 'offline' }), 'Offline');
+
+  const q = new DiscordVoiceQueue(MAX_DISCORD_QUEUE);
+  for (let i = 1; i <= MAX_DISCORD_QUEUE + 3; i += 1) {
+    const res = q.enqueue({ type: 'donate', user: `U${i}`, text: `Msg ${i}` });
+    assert.equal(res.enqueued, i <= MAX_DISCORD_QUEUE);
+  }
+  assert.equal(q.size(), MAX_DISCORD_QUEUE);
+  assert.equal(q.dequeue()?.text, 'Msg 1');
+  assert.equal(q.clear(), MAX_DISCORD_QUEUE - 1);
+  assert.equal(q.size(), 0);
+});
+
+test('DiscordVoiceBotManager runs dynamic start/enqueue/skip/stop lifecycle and never exposes raw token in state', async () => {
+  const events: Array<{ status: string }> = [];
+  const played: string[] = [];
+  let clientDestroyed = false;
+  let connectionDestroyed = false;
+  let playerStopCount = 0;
+
+  const { EventEmitter } = await import('node:events');
+
+  const fakePlayer = Object.assign(new EventEmitter(), {
+    play(_resource: unknown) {
+      played.push('played');
+      setTimeout(() => fakePlayer.emit('idle'), 5);
+    },
+    stop() {
+      playerStopCount += 1;
+      fakePlayer.emit('idle');
+    },
+  });
+
+  const fakeConnection = Object.assign(new EventEmitter(), {
+    subscribe() {},
+    destroy() { connectionDestroyed = true; },
+  });
+
+  const fakeClient = Object.assign(new EventEmitter(), {
+    channels: {
+      async fetch(id: string) {
+        return {
+          id,
+          name: 'General Voice',
+          isVoiceBased: () => true,
+          guild: { id: '999888777666555444', name: 'Test Guild', voiceAdapterCreator: () => ({}) },
+        };
+      },
+    },
+    async login() {
+      setImmediate(() => fakeClient.emit('clientReady'));
+    },
+    async destroy() {
+      clientDestroyed = true;
+    },
+  });
+
+  const bot = new DiscordVoiceBotManager({
+    channelId: '123456789012345678',
+    sources: { donate: true, gift: true, comment: false },
+    getEnvToken: () => '',
+    synthesizeAudio: async () => ({ audioParts: [Buffer.from('fake-mp3').toString('base64')], audioMime: 'audio/mpeg' }),
+    onStatusChange: (s: { status: string }) => events.push({ status: s.status }),
+    createClient: () => fakeClient,
+    joinVoiceChannelFn: () => fakeConnection,
+    createAudioPlayerFn: () => fakePlayer,
+    createAudioResourceFn: () => ({ ok: true }),
+    entersStateFn: async () => fakeConnection,
+    ensureSodiumReady: async () => {},
+  });
+
+  // Update token via web config -> raw token must NEVER appear in getState()
+  const cfgState = bot.updateConfig({ token: 'secret-discord-token-123' });
+  assert.equal(cfgState.hasToken, true);
+  assert.equal(cfgState.tokenSource, 'config');
+  assert.equal(JSON.stringify(cfgState).includes('secret-discord-token-123'), false);
+
+  await bot.start();
+  const liveState = bot.getState();
+  assert.equal(liveState.status, 'connected');
+  assert.equal(liveState.channelName, 'General Voice');
+  assert.equal(JSON.stringify(liveState).includes('secret-discord-token-123'), false);
+
+  // Comment is unchecked so it must be ignored
+  assert.equal(bot.enqueueSpeech({ type: 'comment', user: 'An', text: 'Alo' }).enqueued, false);
+  // Donate + Gift are checked and play sequentially
+  assert.equal(bot.enqueueSpeech({ type: 'donate', user: 'Bình', text: 'Donate 50k' }).enqueued, true);
+  assert.equal(bot.enqueueSpeech({ type: 'gift', user: 'Chi', text: 'Tặng Hoa hồng' }).enqueued, true);
+
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(played.length, 2);
+
+  await bot.stop();
+  assert.equal(bot.getState().status, 'offline');
+  assert.equal(clientDestroyed, true);
+  assert.equal(connectionDestroyed, true);
+  assert.ok(playerStopCount >= 1);
+  assert.ok(events.some((e) => e.status === 'connected'));
+  assert.ok(events.some((e) => e.status === 'offline'));
 });
 
 

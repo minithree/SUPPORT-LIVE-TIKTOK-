@@ -57,5 +57,11 @@
   "valorantWheelRoles": [],
   "valorantWheelExcluded": [],
   "minGiftCoinsForTts": 1,
-  "giftBatchWindowSec": 3
+  "giftBatchWindowSec": 3,
+  "discordChannelId": "",
+  "discordSources": {
+    "donate": true,
+    "gift": true,
+    "comment": false
+  }
 }
